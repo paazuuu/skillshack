@@ -12,6 +12,7 @@ import {
 } from "./projects.mjs";
 import { mockRun } from "./mock.mjs";
 import { fetchOptions } from "./settings.mjs";
+import { mediaFor } from "./media.mjs";
 
 export const events = new EventEmitter();
 events.setMaxListeners(100);
@@ -58,6 +59,8 @@ function log(projectId, stage, line) {
   emit(projectId, "log", { stage, entry });
 }
 
+export const logLine = (projectId, stage, line) => log(projectId, stage, line);
+
 export function readLog(projectId, stage) {
   const p = join(stageDir(projectId, stage), "log.jsonl");
   if (!existsSync(p)) return [];
@@ -80,8 +83,8 @@ export function enqueue(projectId, stage, extra = {}) {
       throw Object.assign(new Error(`先に「${stageOf(n).label}」を完了してください`), { status: 409 });
     }
   }
-  if (stage === "digest" && p.urls.length === 0) {
-    throw Object.assign(new Error("URL を 1 つ以上入力してください"), { status: 400 });
+  if (stage === "digest" && !p.urls.some((u, i) => u || uploadFor(projectId, i) || mediaFor(projectId, i))) {
+    throw Object.assign(new Error("URL かファイルを 1 つ以上入力してください"), { status: 400 });
   }
   if (running.get(projectId)?.stage === stage || queue.some((j) => j.projectId === projectId && j.stage === stage)) {
     throw Object.assign(new Error("この段階はすでに実行中です"), { status: 409 });
@@ -178,7 +181,10 @@ async function run({ projectId, stage, extra }) {
           kind: "upload",
           index: f.index,
           title: `字幕が取得できません: 動画 ${f.index + 1}`,
-          body: `${f.url}\n\n理由: ${f.error}\n\n字幕ファイル（.srt / .vtt / .json / .txt）をアップロードするか、文字起こしを貼り付けてください。` +
+          body: `${f.url || "（URL なし）"}\n\n理由: ${f.error}\n\n次のどれかで続けられます:\n` +
+            "- **自分でダウンロードした動画・音声**（mp4 / m4a / mp3 など）をここに添付 → この PC で文字起こし\n" +
+            "- **字幕ファイル**（.srt / .vtt / .json / .txt）を添付、または文字起こしを貼り付け\n" +
+            "- 「入力」画面の **⬇ 音声 / ⬇ 動画** ボタンで URL からダウンロードしてから再実行" +
             "\n\n**自動で取る方法**: 画面上部の「設定」で、Bilibili にログイン済みのブラウザを選ぶ（AI 字幕と 412 エラーの対策）／「音声から文字起こし」をオンにする。設定後、この段階を「再実行」してください。",
           recommendation: "字幕ファイルをアップロード",
         })),
@@ -252,18 +258,26 @@ async function fetchTranscripts(projectId) {
   for (const [index, url] of p.urls.entries()) {
     const args = ["skills/video-thinking/bili-digest/scripts/fetch_bilibili.py", url, "--out", relative(ROOT, join(projectDir(projectId), "digests"))];
     const up = uploadFor(projectId, index);
+    const media = !up && mediaFor(projectId, index);
+    if (!url && !up && !media) continue;
+    args.push("--id", `row-${index + 1}`);
+    const name = p.media?.[index]?.source === "upload" ? p.media[index].name : "";
+    if (name) args.push("--title", name.replace(/\.[^.]+$/, ""));
     if (up) args.push("--transcript-file", up);
+    else if (media) args.push("--media-file", media);
     if (process.env.SKILLSHACK_OFFLINE === "1") args.push("--offline");
-    else if (!up) args.push(...opt.args);
-    log(projectId, "digest", `⬇ 字幕取得 ${index + 1}/${p.urls.length}: ${url}${up ? "（添付ファイル使用）" : ""}`);
-    const r = await runProcess(opt.python, args, { cwd: ROOT, env: opt.env, timeout: (opt.asr ? 90 : 10) * 60_000 },
+    else if (!up && !media) args.push(...opt.args);
+    const via = up ? "（添付の字幕を使用）" : media ? `（動画・音声ファイルを文字起こし: ${media.split("/").pop()}）` : "";
+    log(projectId, "digest", `⬇ 字幕取得 ${index + 1}/${p.urls.length}: ${url || "（URL なし）"}${via}`);
+    const r = await runProcess(opt.python, args, { cwd: ROOT, env: opt.env, timeout: (media || opt.asr ? 120 : 10) * 60_000 },
       (line) => /^\[(info|warn)\]/.test(line) && log(projectId, "digest", `  ${line}`));
     if (r.status === 0) {
       const info = JSON.parse(r.stdout.trim().split("\n").pop());
       log(projectId, "digest", `✔ ${info.title}（${info.source}, ${info.cues} 行${info.login ? ", ログイン済み" : ""}）`);
       out.push({ index, url, ok: true, folder: relative(ROOT, info.folder.startsWith("/") ? info.folder : join(ROOT, info.folder)) });
     } else {
-      const err = (r.stderr || "").trim().split("\n").filter((l) => !/^\[info\]/.test(l)).slice(-3).join(" / ");
+      const lines = (r.stderr || "").trim().split("\n");
+      const err = lines.filter((l) => /^\[(error|warn)\]/.test(l)).slice(-2).join(" / ") || lines.slice(-1)[0];
       log(projectId, "digest", `✖ 失敗 (exit ${r.status}): ${err}`);
       out.push({ index, url, ok: false, error: err || `exit ${r.status}` });
     }

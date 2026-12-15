@@ -73,9 +73,12 @@ class VideoRef:
     bvid: str | None = None
     aid: int | None = None
     page: int = 1
+    local: str | None = None  # id for a file with no Bilibili URL
 
     @property
     def key(self) -> str:
+        if self.local:
+            return self.local
         base = self.bvid or f"av{self.aid}"
         return base if self.page == 1 else f"{base}-p{self.page}"
 
@@ -349,13 +352,11 @@ def ytdlp_subtitles(video_url: str, lang: str) -> tuple[list, str] | None:
         return (cues, f"yt-dlp:{best[0].name.split('.')[1]}") if cues else None
 
 
-def asr_transcribe(video_url: str, lang: str) -> tuple[list, str] | None:
-    """Download audio only (with the same login) and transcribe it locally."""
-    cmd = ytdlp_cmd()
-    if not cmd:
-        print("[warn] --asr には yt-dlp が必要です: pip install yt-dlp", file=sys.stderr)
-        return None
-    engine = None
+MEDIA_EXT = {".mp4", ".mkv", ".webm", ".flv", ".mov", ".m4a", ".mp3", ".wav", ".aac", ".ogg", ".opus", ".flac", ".m4s"}
+
+
+def transcribe_file(path: Path, lang: str) -> tuple[list, str] | None:
+    """Transcribe a local audio/video file with faster-whisper or openai-whisper."""
     try:
         from faster_whisper import WhisperModel  # type: ignore
         engine = "faster-whisper"
@@ -364,30 +365,48 @@ def asr_transcribe(video_url: str, lang: str) -> tuple[list, str] | None:
             import whisper  # type: ignore
             engine = "whisper"
         except ImportError:
-            print("[warn] --asr には faster-whisper か openai-whisper が必要です: pip install faster-whisper", file=sys.stderr)
+            print("[error] 文字起こしには faster-whisper か openai-whisper が必要です: pip install faster-whisper", file=sys.stderr)
             return None
     model_name = os.environ.get("WHISPER_MODEL", "small")
     code = lang.split("-")[0]
+    print(f"[info] 文字起こし中: {path.name}（{engine} / {model_name}。長い動画は時間がかかります）", file=sys.stderr)
+    try:
+        if engine == "faster-whisper":
+            model = WhisperModel(model_name, device="auto", compute_type="auto")
+            segments, info = model.transcribe(str(path), language=code, vad_filter=True)
+            cues = []
+            for seg in segments:
+                cues.append((seg.start, seg.text.strip()))
+                if len(cues) % 50 == 0 and info.duration:
+                    print(f"[info] 文字起こし {min(100, seg.end / info.duration * 100):.0f}%", file=sys.stderr)
+        else:
+            model = whisper.load_model(model_name)
+            result = model.transcribe(str(path), language=code)
+            cues = [(seg["start"], seg["text"].strip()) for seg in result["segments"]]
+    except Exception as e:  # decoding errors, missing ffmpeg, ...
+        print(f"[error] 文字起こしに失敗: {e}", file=sys.stderr)
+        return None
+    return cues, f"asr:{engine}:{model_name}:{path.name}"
+
+
+def asr_transcribe(video_url: str, lang: str) -> tuple[list, str] | None:
+    """Download audio only (with the same login) and transcribe it locally."""
+    cmd = ytdlp_cmd()
+    if not cmd:
+        print("[warn] --asr には yt-dlp が必要です: pip install yt-dlp", file=sys.stderr)
+        return None
     with tempfile.TemporaryDirectory() as tmp:
-        print(f"[info] 音声をダウンロード中（{engine} で文字起こし）", file=sys.stderr)
+        print("[info] 音声をダウンロード中", file=sys.stderr)
         r = subprocess.run(
-            [*cmd, *COOKIE_ARGS, "-f", "ba/bestaudio/best", "-x", "--audio-format", "m4a",
-             "--no-warnings", "-o", str(Path(tmp) / "audio.%(ext)s"), video_url],
+            [*cmd, *COOKIE_ARGS, "-f", "ba[ext=m4a]/ba/b", "--no-warnings", "--no-playlist",
+             "-o", str(Path(tmp) / "audio.%(ext)s"), video_url],
             capture_output=True, text=True, timeout=1800,
         )
         audio = next(iter(Path(tmp).glob("audio.*")), None)
         if r.returncode != 0 or not audio:
             print(f"[warn] 音声のダウンロード失敗: {r.stderr.strip()[-300:]}", file=sys.stderr)
             return None
-        if engine == "faster-whisper":
-            model = WhisperModel(model_name, device="auto", compute_type="auto")
-            segments, _ = model.transcribe(str(audio), language=code, vad_filter=True)
-            cues = [(seg.start, seg.text.strip()) for seg in segments]
-        else:
-            model = whisper.load_model(model_name)
-            result = model.transcribe(str(audio), language=code)
-            cues = [(seg["start"], seg["text"].strip()) for seg in result["segments"]]
-    return cues, f"asr:{engine}:{model_name}"
+        return transcribe_file(audio, lang)
 
 
 # ---------------------------------------------------------------- output ---
@@ -400,7 +419,7 @@ def render_transcript(meta: dict, cues: list[tuple[float, str]], source: str) ->
         f"- url: {meta['url']}",
         "",
     ]
-    timed = any(t > 0 for t, _ in cues)
+    timed = any(t > 0 for t, _ in cues) or source.startswith("asr")
     for t, text in cues:
         lines.append(f"[{fmt_ts(t)}] {text}" if timed else text)
     return "\n".join(lines) + "\n"
@@ -454,6 +473,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("video", nargs="?", help="URL / BV / av / b23.tv")
     ap.add_argument("--out", default="digests", help="出力ルート (default: digests)")
     ap.add_argument("--transcript-file", type=Path, help="手元の字幕/文字起こしファイル")
+    ap.add_argument("--media-file", type=Path, help="手元の動画/音声ファイル（文字起こしする）")
+    ap.add_argument("--id", help="URL がないときのフォルダ名（例: local-1）")
+    ap.add_argument("--title", help="URL がないときのタイトル（元のファイル名など）")
     ap.add_argument("--cookies-from-browser", default=os.environ.get("BILI_COOKIES_FROM_BROWSER") or None,
                     metavar="BROWSER[:PROFILE]", help="ログイン済みブラウザの Cookie を使う (chrome, chromium, firefox, edge, brave ...)")
     ap.add_argument("--cookies", type=Path, default=os.environ.get("BILI_COOKIES") or None, help="Netscape 形式の cookies.txt")
@@ -473,13 +495,16 @@ def main(argv: list[str] | None = None) -> int:
             return 4
         print(json.dumps(status, ensure_ascii=False))
         return 0
-    if not args.video:
-        ap.error("video is required")
-
-    text = args.video
-    if args.offline and not args.transcript_file:
-        print("[error] --offline には --transcript-file が必要です", file=sys.stderr)
+    text = args.video or ""
+    local_file = args.transcript_file or args.media_file
+    if args.offline and not local_file:
+        print("[error] --offline には --transcript-file か --media-file が必要です", file=sys.stderr)
         return 3
+    if not args.video or not re.search(r"BV[0-9A-Za-z]{10}|av\d+|b23\.tv", args.video, re.IGNORECASE):
+        if not local_file:
+            print("[error] Bilibili の URL か、手元のファイルが必要です", file=sys.stderr)
+            return 2
+        args.offline = True  # nothing to fetch: just the local file
     if not args.offline:
         try:
             setup_login(args)
@@ -492,14 +517,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[error] 短縮URLを解決できません: {e}", file=sys.stderr)
             return 4
     try:
-        ref = parse_ref(text)
+        ref = parse_ref(text or "")
     except ValueError as e:
-        print(f"[error] {e}", file=sys.stderr)
-        return 2
+        if not local_file:
+            print(f"[error] {e}", file=sys.stderr)
+            return 2
+        ref = VideoRef(local=re.sub(r"[^\w-]", "_", args.id or local_file.stem)[:40])
 
     folder = Path(args.out) / ref.key
     folder.mkdir(parents=True, exist_ok=True)
-    url = canonical_url(ref)
+    url = "" if ref.local else canonical_url(ref)
 
     meta: dict | None = None
     if not args.offline:
@@ -514,17 +541,21 @@ def main(argv: list[str] | None = None) -> int:
                         "duration": info.get("duration"), "tags": info.get("tags") or [], "url": url,
                         "note": "metadata via yt-dlp"}
     if meta is None:
-        if not args.transcript_file and not ytdlp_cmd():
+        if not local_file and not ytdlp_cmd():
             print("[error] メタデータを取得できません。--cookies-from-browser を試すか、字幕ファイルを添付してください", file=sys.stderr)
             return 4
-        meta = {"bvid": ref.bvid, "aid": ref.aid, "page": ref.page, "title": ref.key,
-                "url": url, "desc": "", "owner": "", "tags": [], "note": "metadata unavailable"}
+        meta = {"bvid": ref.bvid, "aid": ref.aid, "page": ref.page,
+                "title": (args.title or local_file.stem) if (ref.local and local_file) else ref.key,
+                "url": "" if ref.local else url, "desc": "", "owner": "", "tags": [],
+                "note": "local file" if ref.local else "metadata unavailable"}
 
     (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
     got = None
     if args.transcript_file:
         got = cues_from_text(args.transcript_file), f"file:{args.transcript_file.name}"
+    elif args.media_file:
+        got = transcribe_file(args.media_file, args.lang)
     elif not args.offline:
         if meta.get("cid"):
             try:

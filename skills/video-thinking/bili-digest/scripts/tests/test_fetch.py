@@ -114,3 +114,42 @@ class YtdlpSubtitles(unittest.TestCase):
             fb.ytdlp_cmd = orig
         self.assertEqual(source, "yt-dlp:ai-zh")
         self.assertEqual(cues, [(3.0, "你好")])
+
+
+class LocalFiles(unittest.TestCase):
+    """A row with no Bilibili URL: a subtitle file or a media file (stub Whisper)."""
+
+    def test_subtitle_without_url(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "a.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\n你好\n", encoding="utf-8")
+        code = fb.main(["", "--transcript-file", str(d / "a.srt"), "--id", "row-1", "--title", "講義", "--out", str(d / "out")])
+        self.assertEqual(code, 0)
+        meta = json.loads((d / "out" / "row-1" / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual((meta["title"], meta["url"]), ("講義", ""))
+
+    def test_media_file_is_transcribed(self):
+        import types
+        d = Path(tempfile.mkdtemp())
+        (d / "talk.m4a").write_bytes(b"\0")
+
+        class Seg:
+            def __init__(self, s, e, t):
+                self.start, self.end, self.text = s, e, t
+
+        class Model:
+            def __init__(self, *a, **k):
+                pass
+
+            def transcribe(self, path, language=None, vad_filter=False):
+                return iter([Seg(0.0, 2.0, " 大家好 ")]), types.SimpleNamespace(duration=2.0)
+
+        sys.modules["faster_whisper"] = types.SimpleNamespace(WhisperModel=Model)
+        try:
+            code = fb.main(["", "--media-file", str(d / "talk.m4a"), "--id", "row-2", "--out", str(d / "out")])
+        finally:
+            del sys.modules["faster_whisper"]
+        self.assertEqual(code, 0)
+        self.assertIn("[00:00] 大家好", (d / "out" / "row-2" / "transcript.md").read_text(encoding="utf-8"))
+
+    def test_nothing_to_do(self):
+        self.assertEqual(fb.main([""]), 2)

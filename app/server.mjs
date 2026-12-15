@@ -8,8 +8,10 @@ import {
   listProjects, createProject, getProject, updateProject, listFiles, readProjectFile,
   saveUpload, stageDir, readJSON, projectDir,
 } from "./lib/projects.mjs";
-import { events, status, startFresh, enqueue, cancel, answer, readLog, startTool } from "./lib/runner.mjs";
+import { events, status, startFresh, enqueue, cancel, answer, readLog, startTool, logLine } from "./lib/runner.mjs";
 import { TOOLS } from "./lib/tools.mjs";
+import { saveMediaUpload, startDownload, cancelDownload, mediaFor, mediaInfo, removeRow } from "./lib/media.mjs";
+import { createReadStream } from "node:fs";
 import { getSettings, saveSettings, checkLogin, checkEnv, BROWSERS, WHISPER_MODELS } from "./lib/settings.mjs";
 
 const PORT = Number(process.env.PORT || 4321);
@@ -53,7 +55,8 @@ function projectView(id) {
   }
   const upDir = join(projectDir(id), "uploads");
   const uploads = existsSync(upDir) ? readdirSync(upDir).map((f) => Number(f.split(".")[0])).filter((n) => !Number.isNaN(n)) : [];
-  return { ...p, stages, tools, files: listFiles(id), uploads };
+  const media = Object.fromEntries(p.urls.map((_, i) => [i, mediaInfo(id, i)]));
+  return { ...p, stages, tools, files: listFiles(id), uploads, media };
 }
 
 function lensList() {
@@ -91,6 +94,14 @@ const routes = [
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/continue$/, async (req, [id, st]) => (enqueue(id, st, await body(req)), { ok: true })],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/answers$/, async (req, [id, st]) => answer(id, st, (await body(req)).answers || {})],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/cancel$/, (_, [id, st]) => (cancel(id, st), { ok: true })],
+  ["POST", /^\/api\/projects\/([\w-]+)\/media\/(\d+)\/download$/, async (req, [id, i]) => {
+    const b = await body(req);
+    startDownload(id, Number(i), b.mode === "video" ? "video" : "audio",
+      (line) => logLine(id, "digest", line), () => events.emit("event", { projectId: id, type: "project" }));
+    return { ok: true };
+  }],
+  ["POST", /^\/api\/projects\/([\w-]+)\/media\/(\d+)\/cancel$/, (_, [id, i]) => (cancelDownload(id, Number(i)), { ok: true })],
+  ["DELETE", /^\/api\/projects\/([\w-]+)\/rows\/(\d+)$/, (_, [id, i]) => (removeRow(id, Number(i)), projectView(id))],
   ["GET", /^\/api\/lenses$/, () => lensList()],
   ["GET", /^\/api\/lenses\/([\w-]+)\/file$/, (_, [name], url) => ({
     path: url.searchParams.get("path"),
@@ -109,6 +120,21 @@ const server = createServer(async (req, res) => {
       const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
       req.on("close", () => (events.off("event", fn), clearInterval(ping)));
       return;
+    }
+    const up = url.pathname.match(/^\/api\/projects\/([\w-]+)\/media\/(\d+)$/);
+    if (up && req.method === "POST") {
+      const info = await saveMediaUpload(up[1], Number(up[2]), url.searchParams.get("filename") || "upload.mp4", req);
+      events.emit("event", { projectId: up[1], type: "project" });
+      return send(res, 200, info);
+    }
+    if (up && req.method === "GET") {
+      const file = mediaFor(up[1], Number(up[2]));
+      if (!file) return send(res, 404, { error: "not found" });
+      const p = getProject(up[1]);
+      const name = `${(p.title || up[1]).replace(/[\\/:*?"<>|]/g, "_")}-${Number(up[2]) + 1}.${file.split(".").pop()}`;
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": statSync(file).size,
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
+      return createReadStream(file).pipe(res);
     }
     for (const [method, re, fn] of routes) {
       const m = url.pathname.match(re);

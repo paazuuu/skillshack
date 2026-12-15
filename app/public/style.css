@@ -155,3 +155,9 @@ table.runs td { padding: 8px 6px; border-bottom: 1px solid var(--line); }
 .checks li > span:first-child { display: inline-block; width: 22px; font-weight: 700; }
 .checks li.ok > span:first-child { color: var(--ok); }
 .checks li.ng > span:first-child { color: var(--err); }
+
+.vrow { border-bottom: 1px dashed var(--line); padding: 4px 0 8px; }
+.vrow .urlrow { grid-template-columns: 28px 1fr auto auto auto auto; border-bottom: 0; }
+.vstatus { padding-left: 36px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.vstatus:empty { display: none; }
+.hint { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }

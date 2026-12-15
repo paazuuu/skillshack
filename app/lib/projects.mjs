@@ -71,7 +71,7 @@ export function saveProject(p) {
 export function updateProject(id, patch) {
   const p = getProject(id);
   if (typeof patch.title === "string") p.title = patch.title.trim() || p.title;
-  if (Array.isArray(patch.urls)) p.urls = patch.urls.map((u) => String(u).trim()).filter(Boolean);
+  if (Array.isArray(patch.urls)) p.urls = patch.urls.map((u) => String(u).trim());
   if (patch.purpose && typeof patch.purpose === "object") p.purpose = { ...p.purpose, ...patch.purpose };
   return saveProject(p);
 }

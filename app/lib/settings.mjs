@@ -37,6 +37,14 @@ export function fetchOptions() {
   return { python: s.python, args, env: { ...process.env, WHISPER_MODEL: s.whisperModel }, asr: s.asr };
 }
 
+/** How to run yt-dlp: the binary on PATH, else the configured Python's module. */
+export function ytdlpCommand() {
+  if (spawnSync("yt-dlp", ["--version"], { stdio: "ignore" }).status === 0) return ["yt-dlp"];
+  const { python } = getSettings();
+  if (spawnSync(python, ["-c", "import yt_dlp"], { stdio: "ignore" }).status === 0) return [python, "-m", "yt_dlp"];
+  return null;
+}
+
 const SCRIPT = "skills/video-thinking/bili-digest/scripts/fetch_bilibili.py";
 
 export async function checkLogin() {

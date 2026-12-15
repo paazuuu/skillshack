@@ -80,7 +80,18 @@ npm start          # http://localhost:4321 を開く
 
 生成されたレンズは `node scripts/sync-skills.mjs` で登録され、以後 `/<レンズ名>` として単独で呼び出せます（別のテーマにも再利用できる）。
 
-## Bilibili のログインと自動取得
+## 動画の入れ方（入力画面）
+
+1 行 = 1 本の動画。行ごとに次のどれかで解析に回せます（優先順: 字幕ファイル → 動画・音声ファイル → URL からの自動取得）。
+
+| 方法 | 内容 |
+|---|---|
+| URL | Bilibili の URL・BV 番号・b23.tv。字幕を自動取得 |
+| **⬇ 音声 / ⬇ 動画** | URL からファイルをダウンロードして案件（`projects/<id>/media/`）に保存。「設定」のブラウザのログインを使用。進み具合を表示し、「PC に保存」で手元にも保存できる。動画は ffmpeg が必要 |
+| **📎 添付** | 自分でダウンロードした動画・音声（mp4 / m4a / mp3 / mkv / flv / wav など）か字幕（srt / vtt / json / txt）。URL なしの行でも可。大きなファイルもそのまま送れる（進捗表示あり） |
+
+動画・音声ファイルは、この PC の Whisper（faster-whisper か openai-whisper）で文字起こししてから解析します。
+
 
 UI の「設定」で、Bilibili にログイン済みのブラウザ（chrome / chromium / edge / brave / firefox など）を選ぶと、そのブラウザの Cookie をこの PC の中で読んで使います（読み取りと復号は yt-dlp）。
 

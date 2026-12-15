@@ -17,6 +17,7 @@ description: "Bilibili 動画から観点と要約を抽出し digests/ に保�
    ```
 
    - ユーザーのブラウザが Bilibili にログイン済みなら `--cookies-from-browser <chrome|firefox|edge|...>` を付ける（412 エラーと AI 字幕の対策。yt-dlp が必要）。字幕がない動画は `--asr` で音声から文字起こしできる。
+   - ユーザーが自分でダウンロードした動画・音声があれば `--media-file <ファイル>`（Whisper で文字起こし）。URL がない場合は URL を空にして `--id` と `--title` を付ける。
    - 終了コード `0`: `digests/<ID>/transcript.md` と `meta.json` ができている。手順 2 へ。
    - 終了コード `3`（字幕なし）: メタデータだけ保存されている。ユーザーに次のどれかを頼む。一度に全部提示し、推奨を添える:
      - 字幕ファイル（.srt/.vtt/.json/.txt）か文字起こしの貼り付け → `--transcript-file` で再実行（貼り付けは `digests/<ID>/pasted.txt` に保存してから渡す）

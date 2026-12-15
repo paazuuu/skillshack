@@ -3,6 +3,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 import { renderSettings as settingsView } from "./settings.js";
+import { renderInput as inputView, attachFile, ACCEPT } from "./input.js";
 const view = $("#view");
 const renderSettings = () => settingsView({ view, $, esc, api, toast });
 view.addEventListener("input", (e) => { if (e.target.id !== "ptitle") state.dirty = true; });
@@ -158,7 +159,8 @@ const STEPS = () => [{ key: "input", label: "入力", desc: "URL と字幕" }, .
 const toolRuns = (p) => Object.values(p.tools || {}).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 
 function signature(p) {
-  return [...STAGES.map((s) => p.stages[s.key]), ...toolRuns(p)].map((s) => `${s.status}:${!!s.questions}:${s.updatedAt || ""}`).join("|") + p.files.length;
+  return [...STAGES.map((s) => p.stages[s.key]), ...toolRuns(p)].map((s) => `${s.status}:${!!s.questions}:${s.updatedAt || ""}`).join("|") + p.files.length
+    + JSON.stringify(p.media || {}) + (p.uploads || []).join(",") + p.urls.length;
 }
 
 async function renderProject(id, stepKey) {
@@ -203,7 +205,7 @@ async function renderProject(id, stepKey) {
   };
 
   const main = $("#main");
-  if (step.key === "input") return renderInput(main, p);
+  if (step.key === "input") return inputView(main, p, { api, esc, toast, $, $$, reload });
   if (step.key === "files") return renderFiles(main, p);
   if (step.key === "tools") {
     if (!runKey) return renderTools(main, p);
@@ -215,7 +217,7 @@ async function renderProject(id, stepKey) {
 }
 
 function stepInfo(p, key) {
-  if (key === "input") return `<span class="badge">${p.urls.length} URL</span>`;
+  if (key === "input") return `<span class="badge">${p.urls.length} 本</span>`;
   if (key === "files") return `<span class="badge">${p.files.length} 件</span>`;
   const runs = toolRuns(p);
   const waiting = runs.filter((r) => r.status === "needs-input").length;
@@ -231,48 +233,6 @@ async function loadLog(id, stage) {
   el.scrollTop = el.scrollHeight;
 }
 const logLine = (e) => `<div><span class="t">${new Date(e.t).toLocaleTimeString("ja-JP")}</span> ${esc(e.line)}</div>`;
-
-// ---------------------------------------------------------------- input --
-function renderInput(main, p) {
-  const rows = (urls) => urls.map((u, i) => `
-    <div class="urlrow" data-i="${i}">
-      <span class="i">${i + 1}</span>
-      <input type="text" class="u" value="${esc(u)}" placeholder="https://www.bilibili.com/video/BV...">
-      <label class="btn" title="字幕が自動取得できないとき">${p.uploads?.includes(i) ? "✔ 字幕あり" : "字幕ファイル"}<input type="file" accept=".srt,.vtt,.json,.txt" hidden></label>
-      <button class="btn ghost danger" data-del>削除</button>
-    </div>`).join("");
-  main.innerHTML = `
-    <div class="panel stack">
-      <div><h2>動画</h2><p class="sub" style="margin:0">Bilibili の URL・BV 番号・b23.tv 短縮リンクに対応。字幕は自動取得し、取れない場合は字幕ファイル（.srt / .vtt / .json / .txt）を添付できます。</p></div>
-      <div id="rows">${rows(p.urls.length ? p.urls : [""])}</div>
-      <div class="row">
-        <button class="btn" id="add">＋ URL を追加</button>
-        <span class="grow"></span>
-        <button class="btn" id="save">保存</button>
-        <button class="btn primary" id="saverun">保存して解析を開始</button>
-      </div>
-    </div>`;
-  const urls = () => $$(".u", main).map((i) => i.value.trim());
-  $("#add", main).onclick = () => $("#rows", main).insertAdjacentHTML("beforeend", rows([""]).replace(/data-i="0"/, `data-i="${$$(".urlrow", main).length}"`).replace(/>1</, `>${$$(".urlrow", main).length + 1}<`));
-  main.addEventListener("click", (e) => { if (e.target.matches("[data-del]")) e.target.closest(".urlrow").remove(); });
-  main.addEventListener("change", async (e) => {
-    if (e.target.type !== "file") return;
-    const file = e.target.files[0];
-    const i = Number(e.target.closest(".urlrow").dataset.i);
-    await api(`/api/projects/${p.id}/uploads`, { method: "POST", body: { index: i, filename: file.name, content: await file.text() } });
-    e.target.parentElement.firstChild.textContent = "✔ 字幕あり";
-    toast(`動画 ${i + 1} の字幕を保存しました`);
-  });
-  const save = () => api(`/api/projects/${p.id}`, { method: "PATCH", body: { urls: urls() } });
-  $("#save", main).onclick = async () => (await save(), (state.dirty = false), toast("保存しました"));
-  $("#saverun", main).onclick = async () => {
-    try {
-      await save();
-      await api(`/api/projects/${p.id}/stages/digest/run`, { method: "POST", body: {} });
-      location.hash = `#/p/${p.id}/digest`;
-    } catch (e) { toast(e.message); }
-  };
-}
 
 // ---------------------------------------------------------------- stage --
 const STAGE_FILES = {
@@ -419,8 +379,10 @@ function renderQuestions(box, p, key, questions) {
         } else if (q.kind === "upload") {
           const file = $("input[type=file]", qel).files[0];
           const text = t.value.trim();
-          if (!file && !text) throw new Error(`「${q.title}」の字幕を添付するか貼り付けてください`);
-          await api(`/api/projects/${p.id}/uploads`, { method: "POST", body: { index: q.index, filename: file?.name || "pasted.txt", content: file ? await file.text() : text } });
+          if (!file && !text) throw new Error(`「${q.title}」の動画・音声・字幕を添付するか、文字起こしを貼り付けてください`);
+          const st = $(".upst", qel);
+          if (file) await attachFile(api, p.id, q.index, file, (pct) => (st.textContent = `アップロード中 ${pct}%`));
+          else await api(`/api/projects/${p.id}/uploads`, { method: "POST", body: { index: q.index, filename: "pasted.txt", content: text } });
           answers[q.id] = { value: "uploaded" };
         }
       }
@@ -447,7 +409,9 @@ function control(q) {
       <textarea ${opts.includes(q.recommendation) ? "hidden" : ""} placeholder="自由に記入"></textarea>`;
   }
   if (q.kind === "upload") {
-    return `<input type="file" accept=".srt,.vtt,.json,.txt"><p class="meta" style="margin:8px 0 4px">または文字起こしを貼り付け:</p><textarea class="code" placeholder="字幕・文字起こしのテキスト"></textarea>`;
+    return `<label class="field">動画・音声（mp4 / m4a / mp3 など）または字幕（srt / vtt / json / txt）</label>
+      <input type="file" accept="${ACCEPT}"> <span class="upst meta"></span>
+      <p class="meta" style="margin:8px 0 4px">または文字起こしを貼り付け:</p><textarea class="code" placeholder="字幕・文字起こしのテキスト"></textarea>`;
   }
   return `<textarea data-rec="${esc(q.recommendation || "")}" placeholder="${esc(q.recommendation || "")}">${esc(q.recommendation || "")}</textarea>`;
 }
