@@ -1,0 +1,3 @@
+interface:
+  display_name: "Blueprint"
+  short_description: "論考とレンズから設計図を作る"

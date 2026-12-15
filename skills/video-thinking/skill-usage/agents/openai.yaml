@@ -1,0 +1,3 @@
+interface:
+  display_name: "Skill Usage"
+  short_description: "生成スキルの目的別の使い方ガイドを書く"

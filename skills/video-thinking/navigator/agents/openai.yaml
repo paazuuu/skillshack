@@ -1,0 +1,3 @@
+interface:
+  display_name: "Navigator"
+  short_description: "案件の次の一手を理由付きで推奨"

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>skillshack — 動画の観点で問題を解く</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/vendor/marked.js"></script>
+  <script src="/vendor/mermaid.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand"><span class="logo">◆</span> skillshack</a>
+    <nav class="topnav">
+      <a href="#/">案件</a>
+      <a href="#/lenses">スキル</a>
+    </nav>
+    <div class="engine" id="engine"></div>
+  </header>
+  <main id="view"></main>
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

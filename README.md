@@ -10,7 +10,53 @@ URL ──/bili-digest──▶ ダイジェスト ──/lens-forge──▶ �
                       /video-thesis が全体を順に進める
 ```
 
-## 使い方
+## 画面（UI）で使う
+
+```bash
+npm install
+npm start          # http://localhost:4321 を開く
+```
+
+| 画面 | できること |
+|---|---|
+| 起動画面 | URL を貼って案件を作成・解析開始。案件一覧で全案件の進み具合（6 段階）と要回答を一目で確認 |
+| START 入力 | URL の追加・削除、字幕が自動で取れないときの字幕ファイル添付 |
+| STEP 1 解析 | 字幕取得 → 観点と要約の抽出。観点はフォームで承認／修正指示 |
+| STEP 2 スキル化 | 観点をレンズ（`/名前` で呼べるスキル）に梱包・発展。自動登録 |
+| STEP 3 目的 | テーマ・問題・求める結果の形・用法を入力 → 足りない点だけ推奨付きの質問ラウンド |
+| STEP 4 使い方 | 新しいスキルの、目的に合わせた使い方ガイド `USAGE.md` |
+| STEP 5 論考 | 独自の主張・反論・実行計画と成果物 |
+| STEP 6 設計図 | 依頼文から設計図（Mermaid 図付き）を何枚でも |
+| NAVI ナビ・道具 | 「次の一手」の推奨と、mattpocock スキル 13 種の実行・履歴 |
+| OUTPUT 成果物 | 案件フォルダの全ファイルを閲覧・ダウンロード |
+
+- **複数案件**: 案件は `projects/<id>/` ごとに独立。別々の案件は並列で実行されます（既定 2 本、`SKILLSHACK_PARALLEL` で変更）。同じ案件の中は順番に実行。
+- **実行エンジン**: Claude Code CLI をヘッドレス（`claude -p`）で起動して各スキルを動かします。API キーは不要で、Claude Code のログイン状態を使います。質問はすべてファイル経由で UI に届きます（`app/HEADLESS.md`）。
+- **デモ**: `npm run demo` は Claude を呼ばずに見本の出力で画面の流れだけを試せます（出力に「デモ」と明記）。
+
+| 環境変数 | 意味 |
+|---|---|
+| `PORT` / `HOST` | 待ち受け（既定 `127.0.0.1:4321`） |
+| `SKILLSHACK_PARALLEL` | 同時に実行する案件数（既定 2） |
+| `SKILLSHACK_ENGINE` | `claude`（既定、CLI があれば）/ `mock` |
+| `SKILLSHACK_TIMEOUT_MIN` | 1 回の実行の上限（分、既定 30） |
+| `SKILLSHACK_OFFLINE=1` | Bilibili に接続せず、添付した字幕だけで解析 |
+| `CLAUDE_MODEL` / `CLAUDE_ALLOWED_TOOLS` | ヘッドレス実行のモデル・許可ツール |
+| `BILI_SESSDATA` | Bilibili の AI 字幕取得用 Cookie（秘密情報） |
+
+## mattpocock スキルで案件とシステム自体を導く
+
+「ナビ・道具」画面から、同梱の mattpocock/skills を案件ごとに実行できます。質問を出すスキルは、すべて **推奨付きの質問ラウンド** として UI に届きます。
+
+- **次の一手（`/navigator`）**: `ask-matt` の地図と本システムの流れを重ねて案件を診断し、次にやる段階・スキルを理由付きで最大 3 つ推奨。ボタン一つで実行。
+- **質問で詰める**: `grilling`（設計ツリーで徹底質問）、`grill-with-docs`（質問しながら用語集 `GLOSSARY.md` と決定記録 ADR を案件に残す）、`to-questionnaire`（自分で答えられないことを他者向け質問票に）
+- **調べる・学ぶ**: `research`、`teach`（レッスン HTML）、`wait-what`（やさしく説明し直す）
+- **計画して作る**: `wayfinder`（決定チケットの地図）、`to-spec`、`to-tickets`、`prototype`、`wizard`
+- **引き継ぐ・改善する**: `handoff`、`retro` — **システム自体の改善**。案件の実行記録（プロンプト・ログ・質問と回答）を振り返り、スキルやプロトコルへの改善案を出して、承認したものだけを `skills/` に適用します（`vendor/` は変えません）。
+- 各段階の画面にも「徹底質問で叩く」「やさしく説明し直す」「仕様書にする」のボタンがあります。
+- `setup-matt-pocock-skills` 相当の設定は済んでいます: 課題管理は案件ごとの local markdown（`projects/<id>/.scratch/`）、用語と決定は案件ごと（`docs/agents/`、`GLOSSARY-MAP.md`、`CLAUDE.md`）。
+
+## Claude Code で直接使う
 
 このリポジトリで Claude Code を開き、URL とテーマを渡すだけです。
 
@@ -27,6 +73,9 @@ URL ──/bili-digest──▶ ダイジェスト ──/lens-forge──▶ �
 | `/lens-extend` | 前提の反転・境界の検査・他分野への移植などで発展 | `skills/lenses/<name>/EXTENSIONS.md` |
 | `/frame-problem` | テーマ・制約・成功の判定・**求める結果の形**・**用法**を質問で確定 | `theses/<slug>/FRAME.md` |
 | `/thesis` | レンズを適用し、中心命題を論証。成果物と実行計画を作る | `theses/<slug>/THESIS.md`, `deliverable/` |
+| `/skill-usage` | 新しいスキルの、目的に合わせた使い方ガイド | `USAGE.md` |
+| `/blueprint` | 論考とスキルから設計図（Mermaid 図付き） | `blueprints/<slug>.md` |
+| `/navigator` | 案件を診断し次の一手を推奨 | `NAVI.md` |
 | `/video-thesis` | 上の全工程を関門付きで進める | — |
 
 生成されたレンズは `node scripts/sync-skills.mjs` で登録され、以後 `/<レンズ名>` として単独で呼び出せます（別のテーマにも再利用できる）。

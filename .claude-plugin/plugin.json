@@ -13,9 +13,12 @@
   ],
   "skills": [
     "./skills/video-thinking/bili-digest",
+    "./skills/video-thinking/blueprint",
     "./skills/video-thinking/frame-problem",
     "./skills/video-thinking/lens-extend",
     "./skills/video-thinking/lens-forge",
+    "./skills/video-thinking/navigator",
+    "./skills/video-thinking/skill-usage",
     "./skills/video-thinking/thesis",
     "./skills/video-thinking/video-thesis",
     "./vendor/mattpocock-skills/skills/engineering/ask-matt",

@@ -3,11 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "node app/server.mjs",
+    "demo": "SKILLSHACK_ENGINE=mock node app/server.mjs",
     "sync": "node scripts/sync-skills.mjs",
     "check": "node scripts/check-frontmatter.mjs",
     "test": "python3 -I -m unittest discover -s skills/video-thinking/bili-digest/scripts/tests"
   },
   "devDependencies": {
     "yaml": "^2.8.0"
+  },
+  "dependencies": {
+    "marked": "^18.4.2",
+    "mermaid": "^12.4.1"
   }
 }

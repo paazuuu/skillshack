@@ -263,10 +263,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--transcript-file", type=Path, help="手元の字幕/文字起こしファイル")
     ap.add_argument("--asr", action="store_true", help="字幕が無い場合 yt-dlp + whisper で文字起こし")
     ap.add_argument("--lang", default="zh-CN", help="優先字幕言語 (default: zh-CN)")
+    ap.add_argument("--offline", action="store_true", help="Bilibili に接続しない（--transcript-file 必須）")
     args = ap.parse_args(argv)
 
     text = args.video
-    if "b23.tv" in text:
+    if args.offline and not args.transcript_file:
+        print("[error] --offline には --transcript-file が必要です", file=sys.stderr)
+        return 3
+    if "b23.tv" in text and not args.offline:
         try:
             text = resolve_short_link(text if text.startswith("http") else "https://" + text)
         except (urllib.error.URLError, OSError) as e:
@@ -283,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
 
     meta: dict
     try:
+        if args.offline:
+            raise FetchError("offline mode")
         q = {"bvid": ref.bvid} if ref.bvid else {"aid": ref.aid}
         view = api_data("/x/web-interface/view", q)
         pages = view.get("pages") or [{"cid": view.get("cid"), "part": "", "duration": view.get("duration")}]
@@ -317,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     cues, source = None, ""
     if args.transcript_file:
         cues, source = cues_from_text(args.transcript_file), f"file:{args.transcript_file.name}"
-    elif meta.get("cid"):
+    elif meta.get("cid") and not args.offline:
         try:
             got = fetch_bili_subtitles(meta["bvid"], meta["aid"], meta["cid"], args.lang)
         except FetchError as e:
@@ -325,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
             got = None
         if got:
             cues, source = got
-    if not cues and args.asr:
+    if not cues and args.asr and not args.offline:
         cues, source = asr_transcribe(meta["url"], args.lang), "asr:whisper"
 
     if not cues:
