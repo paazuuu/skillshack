@@ -59,6 +59,15 @@ claude plugin install skillshack@skillshack
 
 用語は [GLOSSARY.md](GLOSSARY.md) を参照。
 
+## 同梱: mattpocock/skills
+
+[mattpocock/skills](https://github.com/mattpocock/skills) を `vendor/mattpocock-skills/` に丸ごと同梱しています（MIT。取り込み元のコミットは `vendor/mattpocock-skills/VENDORED.md`）。本家が推奨している 27 スキル（`grilling`, `research`, `teach`, `to-spec`, `tdd`, `handoff` など）が `npm run sync` で登録され、このリポジトリで `/grilling` のように使えます。`misc/`・`in-progress/`・`deprecated/` は同梱のみで登録しません。
+
+- 更新: `bash scripts/update-vendor.sh` → `npm run sync`
+- 改造したいときは `vendor/` を直接編集せず、`skills/` にコピーして編集（同名なら `skills/` 側が優先）。`vendor/` は更新で上書きされます。
+- 連携: `frame-problem` は `grilling` の手順で質問し、`thesis` は事実調査を `research` に、コードの成果物を `to-spec` → `tdd` に引き渡します。
+- 注意: 同梱の `code-review` は Claude Code 組み込みの `/code-review` と同じ名前です。
+
 ## Credits
 
-構成・`scripts/check-frontmatter.mjs`・`frame-problem` の質問ラウンド書式は [mattpocock/skills](https://github.com/mattpocock/skills)（MIT License, © Matt Pocock）を参考・改変しています。
+`vendor/mattpocock-skills/` は [mattpocock/skills](https://github.com/mattpocock/skills)（MIT License, © 2026 Matt Pocock）の複製です。構成・`scripts/check-frontmatter.mjs`・`frame-problem` の質問ラウンド書式も同プロジェクトを参考・改変しています。

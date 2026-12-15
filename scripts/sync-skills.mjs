@@ -1,8 +1,9 @@
-// Registers every skill under skills/ (including generated lenses):
+// Registers every skill under skills/ (including generated lenses), plus the
+// vendored skills listed in vendor/*/.claude-plugin/plugin.json:
 //   1. rewrites the `skills` list in .claude-plugin/plugin.json
 //   2. links each skill into .claude/skills/<name> so Claude Code in this repo can invoke it
 // No dependencies. Run from anywhere: node scripts/sync-skills.mjs
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync, symlinkSync, lstatSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync, symlinkSync, lstatSync, existsSync } from "node:fs";
 import { join, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,17 +17,36 @@ function* skillDirs(dir) {
   }
 }
 
-const skills = [];
-for (const dir of skillDirs(join(root, "skills"))) {
+function skillName(dir) {
   const fm = readFileSync(join(dir, "SKILL.md"), "utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  const name = fm?.[1].match(/^name:\s*["']?([^"'\n]+)["']?\s*$/m)?.[1].trim();
-  if (!name) {
-    console.error(`skip (no name): ${relative(root, dir)}`);
-    continue;
-  }
-  skills.push({ name, dir });
+  return fm?.[1].match(/^name:\s*["']?([^"'\n]+)["']?\s*$/m)?.[1].trim();
 }
-skills.sort((a, b) => relative(root, a.dir).localeCompare(relative(root, b.dir)));
+
+const own = [];
+for (const dir of skillDirs(join(root, "skills"))) {
+  const name = skillName(dir);
+  if (name) own.push({ name, dir });
+  else console.error(`skip (no name): ${relative(root, dir)}`);
+}
+own.sort((a, b) => relative(root, a.dir).localeCompare(relative(root, b.dir)));
+
+// Vendored skills: only those the vendored plugin itself promotes. Own skills win on name clashes.
+const vendored = [];
+const vendorRoot = join(root, "vendor");
+if (existsSync(vendorRoot)) {
+  for (const pkg of readdirSync(vendorRoot, { withFileTypes: true })) {
+    const manifest = join(vendorRoot, pkg.name, ".claude-plugin", "plugin.json");
+    if (!pkg.isDirectory() || !existsSync(manifest)) continue;
+    for (const rel of JSON.parse(readFileSync(manifest, "utf8")).skills ?? []) {
+      const dir = join(vendorRoot, pkg.name, rel);
+      const name = existsSync(join(dir, "SKILL.md")) && skillName(dir);
+      if (!name) continue;
+      if (own.some((s) => s.name === name)) console.error(`vendor skill shadowed by own skill: ${name}`);
+      else vendored.push({ name, dir });
+    }
+  }
+}
+const skills = [...own, ...vendored];
 
 const dupes = skills.filter((s, i) => skills.findIndex((t) => t.name === s.name) !== i);
 if (dupes.length) {
