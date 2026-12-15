@@ -1,0 +1,15 @@
+{
+  "name": "skillshack",
+  "owner": { "name": "paazuuu" },
+  "description": "動画の観点から問題解決までのスキル群。",
+  "plugins": [
+    {
+      "name": "skillshack",
+      "source": "./",
+      "version": "0.1.0",
+      "description": "Bilibili 動画 → 観点 → レンズ → 発展 → 論考 + 成果物",
+      "category": "productivity",
+      "keywords": ["bilibili", "thinking", "thesis"]
+    }
+  ]
+}

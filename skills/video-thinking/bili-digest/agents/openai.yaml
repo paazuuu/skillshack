@@ -1,0 +1,3 @@
+interface:
+  display_name: "Bili Digest"
+  short_description: "Bilibili 動画から観点と要約を抽出"

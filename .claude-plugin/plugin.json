@@ -1,0 +1,22 @@
+{
+  "name": "skillshack",
+  "version": "0.1.0",
+  "description": "Bilibili 動画の観点を思考スキル（レンズ）に梱包し、発展させ、自分のテーマに適用して論考と実行可能な成果物で問題を解くスキル群。",
+  "repository": "https://github.com/paazuuu/skillshack",
+  "keywords": [
+    "bilibili",
+    "video",
+    "thinking",
+    "lens",
+    "thesis",
+    "problem-solving"
+  ],
+  "skills": [
+    "./skills/video-thinking/bili-digest",
+    "./skills/video-thinking/frame-problem",
+    "./skills/video-thinking/lens-extend",
+    "./skills/video-thinking/lens-forge",
+    "./skills/video-thinking/thesis",
+    "./skills/video-thinking/video-thesis"
+  ]
+}

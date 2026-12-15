@@ -1,0 +1,3 @@
+interface:
+  display_name: "Frame Problem"
+  short_description: "テーマと求める結果の形を質問で確定"

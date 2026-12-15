@@ -1,0 +1,13 @@
+{
+  "name": "skillshack",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "node scripts/sync-skills.mjs",
+    "check": "node scripts/check-frontmatter.mjs",
+    "test": "python3 -I -m unittest discover -s skills/video-thinking/bili-digest/scripts/tests"
+  },
+  "devDependencies": {
+    "yaml": "^2.8.0"
+  }
+}
