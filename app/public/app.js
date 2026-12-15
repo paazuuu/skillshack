@@ -2,7 +2,9 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+import { renderSettings as settingsView } from "./settings.js";
 const view = $("#view");
+const renderSettings = () => settingsView({ view, $, esc, api, toast });
 view.addEventListener("input", (e) => { if (e.target.id !== "ptitle") state.dirty = true; });
 
 const STATUS = { idle: "未実行", queued: "待機中", running: "実行中", "needs-input": "要回答", done: "完了", error: "エラー", stale: "要再実行" };
@@ -58,10 +60,11 @@ window.addEventListener("hashchange", route);
 async function route() {
   state.route = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   state.dirty = false;
-  $$(".topnav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#/${state.route[0] === "lenses" ? "lenses" : ""}`));
+  $$(".topnav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#/${["lenses", "settings"].includes(state.route[0]) ? state.route[0] : ""}`));
   try {
     if (state.route[0] === "p") await renderProject(state.route[1], state.route[2]);
     else if (state.route[0] === "lenses") await renderLenses();
+    else if (state.route[0] === "settings") await renderSettings();
     else await renderHome();
   } catch (e) {
     view.innerHTML = `<div class="errorbox">${esc(e.message)}</div><p><a href="#/">← 案件一覧へ</a></p>`;

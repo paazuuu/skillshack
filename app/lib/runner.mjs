@@ -11,6 +11,7 @@ import {
   uploadFor, readJSON, writeJSON, isTool, createToolRun,
 } from "./projects.mjs";
 import { mockRun } from "./mock.mjs";
+import { fetchOptions } from "./settings.mjs";
 
 export const events = new EventEmitter();
 events.setMaxListeners(100);
@@ -168,7 +169,7 @@ async function run({ projectId, stage, extra }) {
   log(projectId, stage, `▶ 開始（エンジン: ${CFG.engine}）`);
 
   if (stage === "digest") {
-    const fetched = fetchTranscripts(projectId);
+    const fetched = await fetchTranscripts(projectId);
     const missing = fetched.filter((f) => !f.ok);
     if (missing.length) {
       writeJSON(join(dir, "questions.json"), {
@@ -178,7 +179,7 @@ async function run({ projectId, stage, extra }) {
           index: f.index,
           title: `字幕が取得できません: 動画 ${f.index + 1}`,
           body: `${f.url}\n\n理由: ${f.error}\n\n字幕ファイル（.srt / .vtt / .json / .txt）をアップロードするか、文字起こしを貼り付けてください。` +
-            "\n\nBilibili の AI 字幕はログインが必要なことが多いため、`BILI_SESSDATA` を設定してサーバーを再起動しても取得できます。",
+            "\n\n**自動で取る方法**: 画面上部の「設定」で、Bilibili にログイン済みのブラウザを選ぶ（AI 字幕と 412 エラーの対策）／「音声から文字起こし」をオンにする。設定後、この段階を「再実行」してください。",
           recommendation: "字幕ファイルをアップロード",
         })),
       });
@@ -223,26 +224,50 @@ function finish(projectId, stage) {
   log(projectId, stage, `■ 終了: ${status}`);
 }
 
-function fetchTranscripts(projectId) {
+function runProcess(cmd, args, opts, onLine) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, opts);
+    let stdout = "", stderr = "", buf = "";
+    const timer = setTimeout(() => child.kill("SIGTERM"), opts.timeout || 600_000);
+    child.stdout.on("data", (c) => (stdout += c));
+    child.stderr.on("data", (c) => {
+      stderr += c;
+      buf += c;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        onLine?.(buf.slice(0, i));
+        buf = buf.slice(i + 1);
+      }
+    });
+    child.on("error", (e) => (clearTimeout(timer), resolve({ status: -1, stdout, stderr: stderr + e.message })));
+    child.on("close", (status) => (clearTimeout(timer), resolve({ status, stdout, stderr })));
+  });
+}
+
+async function fetchTranscripts(projectId) {
   const p = getProject(projectId);
+  const opt = fetchOptions();
   const out = [];
-  p.urls.forEach((url, index) => {
+  if (opt.args.length && process.env.SKILLSHACK_OFFLINE !== "1") log(projectId, "digest", `🔑 設定: ${opt.args.join(" ")}`);
+  for (const [index, url] of p.urls.entries()) {
     const args = ["skills/video-thinking/bili-digest/scripts/fetch_bilibili.py", url, "--out", relative(ROOT, join(projectDir(projectId), "digests"))];
     const up = uploadFor(projectId, index);
     if (up) args.push("--transcript-file", up);
     if (process.env.SKILLSHACK_OFFLINE === "1") args.push("--offline");
-    log(projectId, "digest", `⬇ 字幕取得 ${index + 1}/${p.urls.length}: ${url}${up ? "（アップロード済みファイル使用）" : ""}`);
-    const r = spawnSync("python3", ["-I", ...args], { cwd: ROOT, encoding: "utf8", timeout: 10 * 60_000 });
+    else if (!up) args.push(...opt.args);
+    log(projectId, "digest", `⬇ 字幕取得 ${index + 1}/${p.urls.length}: ${url}${up ? "（添付ファイル使用）" : ""}`);
+    const r = await runProcess(opt.python, args, { cwd: ROOT, env: opt.env, timeout: (opt.asr ? 90 : 10) * 60_000 },
+      (line) => /^\[(info|warn)\]/.test(line) && log(projectId, "digest", `  ${line}`));
     if (r.status === 0) {
       const info = JSON.parse(r.stdout.trim().split("\n").pop());
-      log(projectId, "digest", `✔ ${info.title}（${info.source}, ${info.cues} 行）`);
+      log(projectId, "digest", `✔ ${info.title}（${info.source}, ${info.cues} 行${info.login ? ", ログイン済み" : ""}）`);
       out.push({ index, url, ok: true, folder: relative(ROOT, info.folder.startsWith("/") ? info.folder : join(ROOT, info.folder)) });
     } else {
-      const err = (r.stderr || r.error?.message || "").trim().split("\n").slice(-3).join(" / ");
+      const err = (r.stderr || "").trim().split("\n").filter((l) => !/^\[info\]/.test(l)).slice(-3).join(" / ");
       log(projectId, "digest", `✖ 失敗 (exit ${r.status}): ${err}`);
       out.push({ index, url, ok: false, error: err || `exit ${r.status}` });
     }
-  });
+  }
   return out;
 }
 

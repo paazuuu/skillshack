@@ -149,3 +149,9 @@ table.runs td { padding: 8px 6px; border-bottom: 1px solid var(--line); }
   .stepper { grid-template-columns: repeat(3, 1fr); }
   .side { position: static; }
 }
+
+.checks { list-style: none; margin: 0; padding: 0; }
+.checks li { padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.checks li > span:first-child { display: inline-block; width: 22px; font-weight: 700; }
+.checks li.ok > span:first-child { color: var(--ok); }
+.checks li.ng > span:first-child { color: var(--err); }

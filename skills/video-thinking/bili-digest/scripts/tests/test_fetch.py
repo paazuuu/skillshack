@@ -64,3 +64,53 @@ class Transcripts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Cookies(unittest.TestCase):
+    def setUp(self):
+        fb.JAR.clear()
+        fb.COOKIE_ARGS.clear()
+
+    def test_cookie_file(self):
+        d = Path(tempfile.mkdtemp())
+        p = d / "cookies.txt"
+        p.write_text("# Netscape HTTP Cookie File\n"
+                     ".bilibili.com\tTRUE\t/\tTRUE\t2000000000\tSESSDATA\tabc\n"
+                     ".example.com\tTRUE\t/\tFALSE\t2000000000\tother\tx\n")
+        self.assertEqual(fb.load_cookie_file(p), 1)
+        self.assertTrue(fb.has_cookie("SESSDATA"))
+        self.assertFalse(fb.has_cookie("other"))
+        self.assertEqual(fb.COOKIE_ARGS, ["--cookies", str(p)])
+
+    def test_add_cookie_sent(self):
+        fb.add_cookie("buvid3", "XYZ")
+        import urllib.request
+        req = urllib.request.Request("https://api.bilibili.com/x/web-interface/nav")
+        fb.JAR.add_cookie_header(req)
+        self.assertIn("buvid3=XYZ", req.get_header("Cookie"))
+
+
+class YtdlpSubtitles(unittest.TestCase):
+    """Uses a fake yt-dlp that writes the files the real one writes for bilibili."""
+
+    def test_prefers_ai_zh_and_skips_danmaku(self):
+        d = Path(tempfile.mkdtemp())
+        fake = d / "fake-yt-dlp"
+        fake.write_text(
+            "#!/usr/bin/env python3\n"
+            "import sys, pathlib\n"
+            "o = sys.argv[sys.argv.index('-o') + 1]\n"
+            "base = pathlib.Path(o).parent\n"
+            "(base / 'sub.danmaku.xml').write_text('<i></i>')\n"
+            "(base / 'sub.en.srt').write_text('1\\n00:00:01,000 --> 00:00:02,000\\nhello\\n')\n"
+            "(base / 'sub.ai-zh.srt').write_text('1\\n00:00:03,000 --> 00:00:04,000\\n你好\\n')\n"
+        )
+        fake.chmod(0o755)
+        orig = fb.ytdlp_cmd
+        fb.ytdlp_cmd = lambda: [str(fake)]
+        try:
+            cues, source = fb.ytdlp_subtitles("https://www.bilibili.com/video/BV1GJ411x7h7", "zh-CN")
+        finally:
+            fb.ytdlp_cmd = orig
+        self.assertEqual(source, "yt-dlp:ai-zh")
+        self.assertEqual(cues, [(3.0, "你好")])

@@ -80,13 +80,26 @@ npm start          # http://localhost:4321 を開く
 
 生成されたレンズは `node scripts/sync-skills.mjs` で登録され、以後 `/<レンズ名>` として単独で呼び出せます（別のテーマにも再利用できる）。
 
+## Bilibili のログインと自動取得
+
+UI の「設定」で、Bilibili にログイン済みのブラウザ（chrome / chromium / edge / brave / firefox など）を選ぶと、そのブラウザの Cookie をこの PC の中で読んで使います（読み取りと復号は yt-dlp）。
+
+- 412 エラー（リスク制御）を避け、ログインが必要な AI 字幕も取得します。
+- 字幕がない動画は「音声から文字起こし」をオンにすると、音声だけをダウンロードしてローカルの Whisper で文字起こしします（音声は終了後に削除）。
+- 必要なもの: `python3 -m pip install -U yt-dlp`（文字起こしも使うなら `faster-whisper` と ffmpeg）。「設定」画面で導入状況とログイン状態（ユーザー名）を確認できます。
+- Linux の Chrome 系は OS の鍵（GNOME Keyring / KWallet）で Cookie を暗号化しているため、初回に鍵の解除を求められることがあります。
+- 取得した内容は自分の解析のためだけに使い、再配布しないでください。
+
 ## 字幕の取得について
 
 `skills/video-thinking/bili-digest/scripts/fetch_bilibili.py`（Python 標準ライブラリのみ）が次の順で試します。
 
 1. `--transcript-file`: 手元の `.srt` / `.vtt` / Bilibili 字幕 `.json` / `.txt`
-2. Bilibili の CC/AI 字幕。AI 字幕はログインが必要なことが多いので、環境変数 `BILI_SESSDATA` に自分の SESSDATA Cookie 値を設定してください（秘密情報です。コミットしないこと）。
-3. `--asr`: `yt-dlp` と `openai-whisper` が入っていれば音声から文字起こし。
+2. Bilibili の CC/AI 字幕（API）。ログインは `--cookies-from-browser chrome`（ブラウザのログインを再利用）、`--cookies cookies.txt`、または環境変数 `BILI_SESSDATA`。
+3. yt-dlp による字幕取得（API が弾かれたときの代替）
+4. `--asr`: 音声をダウンロードして faster-whisper / openai-whisper で文字起こし。
+
+ログイン確認だけなら `python3 skills/video-thinking/bili-digest/scripts/fetch_bilibili.py --check-login --cookies-from-browser chrome`。
 
 **注意**: Bilibili は海外クラウドの IP からのアクセスを制限することがあります。クラウドセッションで取得できない場合は、自分の PC 上の Claude Code で実行するか、字幕ファイル／文字起こしを渡してください。ネットワーク許可が必要なホスト: `api.bilibili.com`, `www.bilibili.com`, `b23.tv`, `aisubtitle.hdslb.com`（字幕の配信元によっては `i0.hdslb.com` も）。
 

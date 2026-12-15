@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
 """Fetch a Bilibili video's metadata and transcript into a working folder.
 
-Standard library only. Usage:
+Usage:
 
     python3 fetch_bilibili.py <url|BV...|av...|b23.tv link> [--out DIR]
+        [--cookies-from-browser chrome[:PROFILE]] [--cookies cookies.txt]
         [--transcript-file FILE] [--asr] [--lang zh-CN]
+    python3 fetch_bilibili.py --check-login --cookies-from-browser chrome
 
 Writes <out>/<id>/meta.json and <out>/<id>/transcript.md.
 
+Login: Bilibili's AI subtitles and its risk control need cookies. With
+--cookies-from-browser the login of your own browser is reused (decrypted by
+yt-dlp, which must be installed: `pip install yt-dlp`). --cookies takes a
+Netscape cookies.txt instead; BILI_SESSDATA sets only the SESSDATA cookie.
+Defaults can come from BILI_COOKIES_FROM_BROWSER / BILI_COOKIES / BILI_ASR=1.
+
 Transcript sources, tried in order:
   1. --transcript-file  (a .srt / .vtt / .txt / Bilibili subtitle .json you supply)
-  2. Bilibili's own subtitles (CC or AI). AI subtitles usually need a login:
-     set the BILI_SESSDATA environment variable to your SESSDATA cookie value.
-  3. --asr: download audio with yt-dlp and transcribe with openai-whisper
-     (both must already be installed; nothing is installed for you).
+  2. Bilibili's own subtitles via the player API (CC or AI)
+  3. yt-dlp's subtitle download (if yt-dlp is installed)
+  4. --asr: download the audio with yt-dlp and transcribe it locally with
+     faster-whisper or openai-whisper (whichever is installed). The audio is
+     deleted afterwards.
 
 Exit codes: 0 transcript written; 2 bad input; 3 metadata saved but no
 transcript (the caller should ask the user for one); 4 network/API failure.
@@ -23,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.cookiejar
 import json
 import os
 import re
@@ -86,28 +96,97 @@ def parse_ref(text: str) -> VideoRef:
     raise ValueError(f"BV/av id が見つかりません: {text}")
 
 
+JAR = http.cookiejar.CookieJar()
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(JAR))
+COOKIE_ARGS: list[str] = []  # the same login, passed on to yt-dlp
+
+
 def resolve_short_link(url: str) -> str:
     """Follow a b23.tv short link to its bilibili.com target."""
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with OPENER.open(req, timeout=15) as resp:
         return resp.geturl()
+
+
+# --------------------------------------------------------------- cookies ---
+
+def add_cookie(name: str, value: str, domain: str = ".bilibili.com") -> None:
+    JAR.set_cookie(http.cookiejar.Cookie(
+        0, name, value, None, False, domain, True, True, "/", True, True,
+        None, False, None, None, {},
+    ))
+
+
+def has_cookie(name: str) -> bool:
+    return any(c.name == name and "bilibili" in c.domain for c in JAR)
+
+
+def load_browser_cookies(spec: str) -> int:
+    """Copy bilibili cookies from a local browser profile ('chrome', 'firefox:Profile 1', ...)."""
+    try:
+        from yt_dlp.cookies import extract_cookies_from_browser  # type: ignore
+    except ImportError as e:
+        raise FetchError("ブラウザの Cookie を読むには yt-dlp が必要です: pip install yt-dlp") from e
+    name, _, profile = spec.partition(":")
+    try:
+        jar = extract_cookies_from_browser(name.strip().lower(), profile.strip() or None)
+    except Exception as e:  # yt-dlp raises various errors for locked/encrypted stores
+        raise FetchError(f"{name} の Cookie を読めません: {e}") from e
+    n = 0
+    for c in jar:
+        if "bilibili.com" in c.domain:
+            JAR.set_cookie(c)
+            n += 1
+    COOKIE_ARGS[:] = ["--cookies-from-browser", spec]
+    return n
+
+
+def load_cookie_file(path: Path) -> int:
+    mz = http.cookiejar.MozillaCookieJar(str(path))
+    mz.load(ignore_discard=True, ignore_expires=True)
+    n = 0
+    for c in mz:
+        if "bilibili.com" in c.domain:
+            JAR.set_cookie(c)
+            n += 1
+    COOKIE_ARGS[:] = ["--cookies", str(path)]
+    return n
+
+
+def ensure_buvid() -> None:
+    """Bilibili answers HTTP 412 to API calls without a buvid3 device cookie."""
+    if has_cookie("buvid3"):
+        return
+    try:
+        data = api_data("/x/frontend/finger/spi", {})
+        if data.get("b_3"):
+            add_cookie("buvid3", data["b_3"])
+        if data.get("b_4"):
+            add_cookie("buvid4", data["b_4"])
+    except FetchError as e:
+        print(f"[warn] buvid を取得できません: {e}", file=sys.stderr)
+
+
+def login_status() -> dict:
+    body = http_json(f"{API}/x/web-interface/nav")
+    d = body.get("data") or {}
+    return {"login": bool(d.get("isLogin")), "uname": d.get("uname", ""), "vip": bool((d.get("vip") or {}).get("status"))}
 
 
 # ------------------------------------------------------------------ http ---
 
 def _headers() -> dict[str, str]:
-    h = {"User-Agent": UA, "Referer": "https://www.bilibili.com/"}
-    sess = os.environ.get("BILI_SESSDATA", "").strip()
-    if sess:
-        h["Cookie"] = f"SESSDATA={sess}"
-    return h
+    return {"User-Agent": UA, "Referer": "https://www.bilibili.com/", "Origin": "https://www.bilibili.com"}
 
 
 def http_json(url: str) -> dict:
     req = urllib.request.Request(url, headers=_headers())
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with OPENER.open(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        hint = "（リスク制御。--cookies-from-browser でログイン済みブラウザの Cookie を使うと通りやすくなります）" if e.code == 412 else ""
+        raise FetchError(f"{url}: HTTP {e.code} {e.reason}{hint}") from e
     except urllib.error.URLError as e:
         raise FetchError(f"{url}: {e}") from e
     try:
@@ -207,6 +286,8 @@ def fetch_bili_subtitles(bvid: str, aid: int, cid: int, lang: str) -> tuple[list
         except FetchError as e2:
             print(f"[warn] v2 も失敗: {e2}", file=sys.stderr)
             return None
+    if data.get("need_login_subtitle") and not has_cookie("SESSDATA"):
+        print("[warn] この動画の字幕はログインが必要です（--cookies-from-browser）", file=sys.stderr)
     subs = (data.get("subtitle") or {}).get("subtitles") or []
     subs = [s for s in subs if s.get("subtitle_url")]
     if not subs:
@@ -219,25 +300,94 @@ def fetch_bili_subtitles(bvid: str, aid: int, cid: int, lang: str) -> tuple[list
     return cues_from_bili_json(http_json(url)), f"bilibili:{chosen.get('lan')}"
 
 
-def asr_transcribe(video_url: str, lang: str) -> list[tuple[float, str]] | None:
-    if not shutil.which("yt-dlp"):
-        print("[warn] --asr には yt-dlp が必要です", file=sys.stderr)
-        return None
+def ytdlp_cmd() -> list[str] | None:
+    if shutil.which("yt-dlp"):
+        return ["yt-dlp"]
     try:
-        import whisper  # type: ignore
+        import yt_dlp  # type: ignore  # noqa: F401
+        return [sys.executable, "-m", "yt_dlp"]
     except ImportError:
-        print("[warn] --asr には openai-whisper (pip) が必要です", file=sys.stderr)
+        return None
+
+
+def ytdlp_info(video_url: str) -> dict | None:
+    cmd = ytdlp_cmd()
+    if not cmd:
+        return None
+    r = subprocess.run([*cmd, *COOKIE_ARGS, "--dump-single-json", "--no-warnings", video_url],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        print(f"[warn] yt-dlp 情報取得失敗: {r.stderr.strip()[-300:]}", file=sys.stderr)
+        return None
+    return json.loads(r.stdout)
+
+
+SUB_PREF = ["ai-zh", "zh-Hans", "zh-CN", "zh", "zh-Hant", "ai-en", "en", "ja"]
+
+
+def ytdlp_subtitles(video_url: str, lang: str) -> tuple[list, str] | None:
+    cmd = ytdlp_cmd()
+    if not cmd:
         return None
     with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / "audio.%(ext)s"
-        subprocess.run(
-            ["yt-dlp", "-x", "--audio-format", "mp3", "-o", str(out), video_url],
-            check=True,
+        r = subprocess.run(
+            [*cmd, *COOKIE_ARGS, "--skip-download", "--write-subs", "--write-auto-subs",
+             "--sub-langs", "all,-danmaku", "--no-warnings", "-o", str(Path(tmp) / "sub.%(ext)s"), video_url],
+            capture_output=True, text=True, timeout=180,
         )
-        audio = next(Path(tmp).glob("audio.*"))
-        model = whisper.load_model(os.environ.get("WHISPER_MODEL", "small"))
-        result = model.transcribe(str(audio), language=lang.split("-")[0])
-    return [(seg["start"], seg["text"].strip()) for seg in result["segments"]]
+        files = [f for f in Path(tmp).glob("sub.*") if f.suffix.lower() in (".srt", ".vtt", ".json", ".ass")]
+        if not files:
+            if r.returncode != 0:
+                print(f"[warn] yt-dlp 字幕取得失敗: {r.stderr.strip()[-300:]}", file=sys.stderr)
+            return None
+        pref = [lang, *SUB_PREF]
+        rank = lambda f: next((i for i, p in enumerate(pref) if f.name.split(".")[1] == p), len(pref))  # noqa: E731
+        best = sorted((f for f in files if f.suffix.lower() != ".ass"), key=rank)
+        if not best:
+            return None
+        cues = cues_from_text(best[0])
+        return (cues, f"yt-dlp:{best[0].name.split('.')[1]}") if cues else None
+
+
+def asr_transcribe(video_url: str, lang: str) -> tuple[list, str] | None:
+    """Download audio only (with the same login) and transcribe it locally."""
+    cmd = ytdlp_cmd()
+    if not cmd:
+        print("[warn] --asr には yt-dlp が必要です: pip install yt-dlp", file=sys.stderr)
+        return None
+    engine = None
+    try:
+        from faster_whisper import WhisperModel  # type: ignore
+        engine = "faster-whisper"
+    except ImportError:
+        try:
+            import whisper  # type: ignore
+            engine = "whisper"
+        except ImportError:
+            print("[warn] --asr には faster-whisper か openai-whisper が必要です: pip install faster-whisper", file=sys.stderr)
+            return None
+    model_name = os.environ.get("WHISPER_MODEL", "small")
+    code = lang.split("-")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        print(f"[info] 音声をダウンロード中（{engine} で文字起こし）", file=sys.stderr)
+        r = subprocess.run(
+            [*cmd, *COOKIE_ARGS, "-f", "ba/bestaudio/best", "-x", "--audio-format", "m4a",
+             "--no-warnings", "-o", str(Path(tmp) / "audio.%(ext)s"), video_url],
+            capture_output=True, text=True, timeout=1800,
+        )
+        audio = next(iter(Path(tmp).glob("audio.*")), None)
+        if r.returncode != 0 or not audio:
+            print(f"[warn] 音声のダウンロード失敗: {r.stderr.strip()[-300:]}", file=sys.stderr)
+            return None
+        if engine == "faster-whisper":
+            model = WhisperModel(model_name, device="auto", compute_type="auto")
+            segments, _ = model.transcribe(str(audio), language=code, vad_filter=True)
+            cues = [(seg.start, seg.text.strip()) for seg in segments]
+        else:
+            model = whisper.load_model(model_name)
+            result = model.transcribe(str(audio), language=code)
+            cues = [(seg["start"], seg["text"].strip()) for seg in result["segments"]]
+    return cues, f"asr:{engine}:{model_name}"
 
 
 # ---------------------------------------------------------------- output ---
@@ -256,20 +406,85 @@ def render_transcript(meta: dict, cues: list[tuple[float, str]], source: str) ->
     return "\n".join(lines) + "\n"
 
 
+def setup_login(args) -> None:
+    sess = os.environ.get("BILI_SESSDATA", "").strip()
+    if args.cookies_from_browser:
+        n = load_browser_cookies(args.cookies_from_browser)
+        print(f"[info] {args.cookies_from_browser} から bilibili の Cookie を {n} 件読み込み", file=sys.stderr)
+    elif args.cookies:
+        n = load_cookie_file(args.cookies)
+        print(f"[info] {args.cookies} から bilibili の Cookie を {n} 件読み込み", file=sys.stderr)
+    if sess and not has_cookie("SESSDATA"):
+        add_cookie("SESSDATA", sess)
+    ensure_buvid()
+
+
+def build_meta(ref: VideoRef, text: str) -> dict:
+    q = {"bvid": ref.bvid} if ref.bvid else {"aid": ref.aid}
+    view = api_data("/x/web-interface/view", q)
+    pages = view.get("pages") or [{"cid": view.get("cid"), "part": "", "duration": view.get("duration")}]
+    page = pages[min(ref.page, len(pages)) - 1]
+    try:
+        tags = [t["tag_name"] for t in api_data("/x/tag/archive/tags", q) or []]
+    except (FetchError, TypeError, KeyError):
+        tags = []
+    return {
+        "bvid": view.get("bvid"),
+        "aid": view.get("aid"),
+        "cid": page.get("cid"),
+        "page": ref.page,
+        "part": page.get("part", ""),
+        "title": view.get("title", ""),
+        "desc": view.get("desc", ""),
+        "owner": (view.get("owner") or {}).get("name", ""),
+        "pubdate": view.get("pubdate"),
+        "duration": page.get("duration") or view.get("duration"),
+        "tags": tags,
+        "url": f"https://www.bilibili.com/video/{view.get('bvid')}" + (f"?p={ref.page}" if ref.page > 1 else ""),
+    }
+
+
+def canonical_url(ref: VideoRef) -> str:
+    base = f"https://www.bilibili.com/video/{ref.bvid or f'av{ref.aid}'}"
+    return base + (f"?p={ref.page}" if ref.page > 1 else "")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("video", help="URL / BV / av / b23.tv")
+    ap.add_argument("video", nargs="?", help="URL / BV / av / b23.tv")
     ap.add_argument("--out", default="digests", help="出力ルート (default: digests)")
     ap.add_argument("--transcript-file", type=Path, help="手元の字幕/文字起こしファイル")
-    ap.add_argument("--asr", action="store_true", help="字幕が無い場合 yt-dlp + whisper で文字起こし")
+    ap.add_argument("--cookies-from-browser", default=os.environ.get("BILI_COOKIES_FROM_BROWSER") or None,
+                    metavar="BROWSER[:PROFILE]", help="ログイン済みブラウザの Cookie を使う (chrome, chromium, firefox, edge, brave ...)")
+    ap.add_argument("--cookies", type=Path, default=os.environ.get("BILI_COOKIES") or None, help="Netscape 形式の cookies.txt")
+    ap.add_argument("--asr", action="store_true", default=os.environ.get("BILI_ASR") == "1",
+                    help="字幕が無い場合、音声をダウンロードして文字起こし")
     ap.add_argument("--lang", default="zh-CN", help="優先字幕言語 (default: zh-CN)")
     ap.add_argument("--offline", action="store_true", help="Bilibili に接続しない（--transcript-file 必須）")
+    ap.add_argument("--check-login", action="store_true", help="ログイン状態だけを確認して JSON で出力")
     args = ap.parse_args(argv)
+
+    if args.check_login:
+        try:
+            setup_login(args)
+            status = login_status()
+        except FetchError as e:
+            print(json.dumps({"login": False, "error": str(e)}, ensure_ascii=False))
+            return 4
+        print(json.dumps(status, ensure_ascii=False))
+        return 0
+    if not args.video:
+        ap.error("video is required")
 
     text = args.video
     if args.offline and not args.transcript_file:
         print("[error] --offline には --transcript-file が必要です", file=sys.stderr)
         return 3
+    if not args.offline:
+        try:
+            setup_login(args)
+        except FetchError as e:
+            print(f"[warn] ログイン情報を使えません: {e}", file=sys.stderr)
     if "b23.tv" in text and not args.offline:
         try:
             text = resolve_short_link(text if text.startswith("http") else "https://" + text)
@@ -284,69 +499,57 @@ def main(argv: list[str] | None = None) -> int:
 
     folder = Path(args.out) / ref.key
     folder.mkdir(parents=True, exist_ok=True)
+    url = canonical_url(ref)
 
-    meta: dict
-    try:
-        if args.offline:
-            raise FetchError("offline mode")
-        q = {"bvid": ref.bvid} if ref.bvid else {"aid": ref.aid}
-        view = api_data("/x/web-interface/view", q)
-        pages = view.get("pages") or [{"cid": view.get("cid"), "part": "", "duration": view.get("duration")}]
-        page = pages[min(ref.page, len(pages)) - 1]
+    meta: dict | None = None
+    if not args.offline:
         try:
-            tags = [t["tag_name"] for t in api_data("/x/tag/archive/tags", q) or []]
-        except (FetchError, TypeError, KeyError):
-            tags = []
-        meta = {
-            "bvid": view.get("bvid"),
-            "aid": view.get("aid"),
-            "cid": page.get("cid"),
-            "page": ref.page,
-            "part": page.get("part", ""),
-            "title": view.get("title", ""),
-            "desc": view.get("desc", ""),
-            "owner": (view.get("owner") or {}).get("name", ""),
-            "pubdate": view.get("pubdate"),
-            "duration": page.get("duration") or view.get("duration"),
-            "tags": tags,
-            "url": f"https://www.bilibili.com/video/{view.get('bvid')}" + (f"?p={ref.page}" if ref.page > 1 else ""),
-        }
-    except FetchError as e:
-        print(f"[error] メタデータ取得失敗: {e}", file=sys.stderr)
-        if not args.transcript_file:
+            meta = build_meta(ref, text)
+        except FetchError as e:
+            print(f"[warn] API でメタデータ取得失敗: {e}", file=sys.stderr)
+            info = ytdlp_info(url)
+            if info:
+                meta = {"bvid": ref.bvid, "aid": ref.aid, "page": ref.page, "title": info.get("title", ""),
+                        "desc": info.get("description", ""), "owner": info.get("uploader", ""),
+                        "duration": info.get("duration"), "tags": info.get("tags") or [], "url": url,
+                        "note": "metadata via yt-dlp"}
+    if meta is None:
+        if not args.transcript_file and not ytdlp_cmd():
+            print("[error] メタデータを取得できません。--cookies-from-browser を試すか、字幕ファイルを添付してください", file=sys.stderr)
             return 4
         meta = {"bvid": ref.bvid, "aid": ref.aid, "page": ref.page, "title": ref.key,
-                "url": text, "desc": "", "owner": "", "tags": [], "note": "metadata unavailable"}
+                "url": url, "desc": "", "owner": "", "tags": [], "note": "metadata unavailable"}
 
     (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    cues, source = None, ""
+    got = None
     if args.transcript_file:
-        cues, source = cues_from_text(args.transcript_file), f"file:{args.transcript_file.name}"
-    elif meta.get("cid") and not args.offline:
-        try:
-            got = fetch_bili_subtitles(meta["bvid"], meta["aid"], meta["cid"], args.lang)
-        except FetchError as e:
-            print(f"[warn] 字幕取得失敗: {e}", file=sys.stderr)
-            got = None
-        if got:
-            cues, source = got
-    if not cues and args.asr and not args.offline:
-        cues, source = asr_transcribe(meta["url"], args.lang), "asr:whisper"
+        got = cues_from_text(args.transcript_file), f"file:{args.transcript_file.name}"
+    elif not args.offline:
+        if meta.get("cid"):
+            try:
+                got = fetch_bili_subtitles(meta["bvid"], meta["aid"], meta["cid"], args.lang)
+            except FetchError as e:
+                print(f"[warn] API で字幕取得失敗: {e}", file=sys.stderr)
+        if not got:
+            got = ytdlp_subtitles(url, args.lang)
+        if not got and args.asr:
+            got = asr_transcribe(url, args.lang)
 
-    if not cues:
+    if not got or not got[0]:
         print(
             f"[no-transcript] メタデータのみ保存: {folder}/meta.json\n"
             "字幕が取得できませんでした。次のいずれかで再実行してください:\n"
-            "  - BILI_SESSDATA を設定（AI字幕はログインが必要なことが多い）\n"
-            "  - --transcript-file <srt|vtt|json|txt>\n"
-            "  - --asr（yt-dlp と openai-whisper が必要）",
+            "  - --cookies-from-browser chrome（ログイン済みブラウザ。AI字幕はログインが必要なことが多い）\n"
+            "  - --asr（音声から文字起こし。yt-dlp と faster-whisper が必要）\n"
+            "  - --transcript-file <srt|vtt|json|txt>",
             file=sys.stderr,
         )
         return 3
-
+    cues, source = got
     (folder / "transcript.md").write_text(render_transcript(meta, cues, source), encoding="utf-8")
-    print(json.dumps({"folder": str(folder), "title": meta["title"], "source": source, "cues": len(cues)}, ensure_ascii=False))
+    print(json.dumps({"folder": str(folder), "title": meta["title"], "source": source, "cues": len(cues),
+                      "login": has_cookie("SESSDATA")}, ensure_ascii=False))
     return 0
 
 

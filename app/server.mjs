@@ -10,6 +10,7 @@ import {
 } from "./lib/projects.mjs";
 import { events, status, startFresh, enqueue, cancel, answer, readLog, startTool } from "./lib/runner.mjs";
 import { TOOLS } from "./lib/tools.mjs";
+import { getSettings, saveSettings, checkLogin, checkEnv, BROWSERS, WHISPER_MODELS } from "./lib/settings.mjs";
 
 const PORT = Number(process.env.PORT || 4321);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -72,6 +73,10 @@ const routes = [
     const b = await body(req);
     return startTool(id, String(b.tool || ""), b.input || {});
   }],
+  ["GET", /^\/api\/settings$/, () => ({ settings: getSettings(), browsers: BROWSERS, models: WHISPER_MODELS })],
+  ["PUT", /^\/api\/settings$/, async (req) => saveSettings(await body(req))],
+  ["GET", /^\/api\/env$/, () => checkEnv()],
+  ["POST", /^\/api\/settings\/check-login$/, () => checkLogin()],
   ["GET", /^\/api\/projects$/, () => listProjects()],
   ["POST", /^\/api\/projects$/, async (req) => createProject(await body(req))],
   ["GET", /^\/api\/projects\/([\w-]+)$/, (_, [id]) => projectView(id)],

@@ -16,11 +16,12 @@ description: "Bilibili 動画から観点と要約を抽出し digests/ に保�
    python3 skills/video-thinking/bili-digest/scripts/fetch_bilibili.py "<URL>" --out digests
    ```
 
+   - ユーザーのブラウザが Bilibili にログイン済みなら `--cookies-from-browser <chrome|firefox|edge|...>` を付ける（412 エラーと AI 字幕の対策。yt-dlp が必要）。字幕がない動画は `--asr` で音声から文字起こしできる。
    - 終了コード `0`: `digests/<ID>/transcript.md` と `meta.json` ができている。手順 2 へ。
    - 終了コード `3`（字幕なし）: メタデータだけ保存されている。ユーザーに次のどれかを頼む。一度に全部提示し、推奨を添える:
      - 字幕ファイル（.srt/.vtt/.json/.txt）か文字起こしの貼り付け → `--transcript-file` で再実行（貼り付けは `digests/<ID>/pasted.txt` に保存してから渡す）
-     - `BILI_SESSDATA` を設定して再実行（AI 字幕はログイン必須のことが多い）
-     - `--asr`（yt-dlp と openai-whisper が入っている環境のみ）
+     - `--cookies-from-browser <ブラウザ>` で再実行（AI 字幕はログイン必須のことが多い）
+     - `--asr`（yt-dlp と faster-whisper が入っている環境のみ）
    - 終了コード `4`（ネットワーク/API 失敗）: クラウド IP はリスク制御で弾かれることがある。ユーザーに字幕ファイルか貼り付けを頼み、`--transcript-file` で再実行する（メタデータなしでも続行できる）。
    - `meta.json` の `desc`（概要欄）と `tags` も読む。章立てやリンクがそこにあることが多い。
 
