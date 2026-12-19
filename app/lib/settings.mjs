@@ -7,11 +7,25 @@ import { ROOT } from "./paths.mjs";
 const FILE = join(ROOT, "app", "settings.local.json");
 export const BROWSERS = ["chrome", "chromium", "edge", "brave", "firefox", "vivaldi", "opera", "safari", "whale"];
 export const WHISPER_MODELS = ["tiny", "base", "small", "medium", "large-v3"];
-const DEFAULTS = { browser: "", profile: "", asr: false, whisperModel: "small", python: "python3" };
+export const MODELS = ["", "haiku", "sonnet", "opus"];
+/** Units that can get their own model: the six stages, the reviewer, learn, and every other tool. */
+export const MODEL_UNITS = ["digest", "lens", "frame", "usage", "thesis", "blueprint", "review", "learn", "tools"];
+/** A balanced preset: strong model where the thinking happens, a cheap one for formatting work. */
+export const MODEL_PRESET = { digest: "sonnet", lens: "opus", frame: "sonnet", usage: "haiku", thesis: "opus", blueprint: "sonnet", review: "opus", learn: "sonnet", tools: "sonnet" };
+const DEFAULTS = {
+  browser: "", profile: "", asr: false, whisperModel: "small", python: "python3",
+  models: {},            // unit -> "" (CLI default) | haiku | sonnet | opus
+  sessionMode: "project", // project: continue one Claude session per project / stage: only within a stage's rounds / off
+  maxChain: 4,           // start a fresh session after this many stages in one chain
+  autoReview: false,     // review THESIS.md / new blueprints automatically when they are done
+  reuseCache: true,      // reuse transcripts and digests of the same video across projects
+};
 
 export function getSettings() {
   try {
-    return { ...DEFAULTS, ...JSON.parse(readFileSync(FILE, "utf8")) };
+    const s = { ...DEFAULTS, ...JSON.parse(readFileSync(FILE, "utf8")) };
+    s.models = { ...(s.models || {}) };
+    return s;
   } catch {
     return { ...DEFAULTS };
   }
@@ -24,6 +38,13 @@ export function saveSettings(patch) {
   if (typeof patch.asr === "boolean") s.asr = patch.asr;
   if (WHISPER_MODELS.includes(patch.whisperModel)) s.whisperModel = patch.whisperModel;
   if (typeof patch.python === "string" && patch.python.trim()) s.python = patch.python.trim();
+  if (patch.models && typeof patch.models === "object") {
+    for (const u of MODEL_UNITS) if (MODELS.includes(patch.models[u])) s.models[u] = patch.models[u];
+  }
+  if (["project", "stage", "off"].includes(patch.sessionMode)) s.sessionMode = patch.sessionMode;
+  if (Number.isInteger(patch.maxChain) && patch.maxChain >= 1 && patch.maxChain <= 20) s.maxChain = patch.maxChain;
+  if (typeof patch.autoReview === "boolean") s.autoReview = patch.autoReview;
+  if (typeof patch.reuseCache === "boolean") s.reuseCache = patch.reuseCache;
   writeFileSync(FILE, JSON.stringify(s, null, 2) + "\n");
   return s;
 }
@@ -35,6 +56,12 @@ export function fetchOptions() {
   if (s.browser) args.push("--cookies-from-browser", s.profile ? `${s.browser}:${s.profile}` : s.browser);
   if (s.asr) args.push("--asr");
   return { python: s.python, args, env: { ...process.env, WHISPER_MODEL: s.whisperModel }, asr: s.asr };
+}
+
+/** The model alias for a stage key or tool name ("" = the CLI's default). */
+export function modelFor(unit) {
+  const m = getSettings().models;
+  return m[MODEL_UNITS.includes(unit) ? unit : "tools"] || "";
 }
 
 /** How to run yt-dlp: the binary on PATH, else the configured Python's module. */

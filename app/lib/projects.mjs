@@ -131,7 +131,7 @@ export function listFiles(id) {
       if (e.isDirectory()) {
         if (rel === "stages" || rel === "uploads" || e.name === "node_modules") continue;
         walk(p);
-      } else if (/\.(md|json|txt|csv|html|mmd|sh)$/i.test(e.name) && rel !== "project.json") {
+      } else if (/\.(md|json|txt|csv|html|mmd|sh)$/i.test(e.name) && rel !== "project.json" && !/^transcript\.part-/.test(e.name)) {
         out.push({ path: rel, size: statSync(p).size });
       }
     }
@@ -142,4 +142,56 @@ export function listFiles(id) {
 
 export function readProjectFile(id, rel) {
   return readFileSync(within(projectDir(id), rel), "utf8");
+}
+
+// ------------------------------------------------------------- outcomes --
+// 実行記録: what the user actually did with the thesis, and what happened.
+// outcomes.json is the source of truth; OUTCOMES.md is a readable copy for people and Claude.
+
+export const VERDICTS = { worked: "うまくいった", partial: "部分的", failed: "うまくいかなかった", unknown: "まだ分からない" };
+
+export function listOutcomes(id) {
+  return readJSON(join(projectDir(id), "outcomes.json"), []);
+}
+
+function saveOutcomes(id, list) {
+  writeJSON(join(projectDir(id), "outcomes.json"), list);
+  const p = getProject(id);
+  const md = [`# 実行記録: ${p.title}`, "", "> UI の「実行・検証」で記録。`learn` スキルがこれを論考の命題と突き合わせる。", ""];
+  for (const o of list) {
+    md.push(`## ${o.id} — ${o.date} ${VERDICTS[o.verdict] || ""}`, "", `- **やったこと**: ${o.action}`);
+    if (o.hypothesis) md.push(`- **確かめたかった命題・予測**: ${o.hypothesis}`);
+    md.push(`- **結果**: ${o.result}`);
+    if (o.metric) md.push(`- **指標**: ${o.metric}`);
+    if (o.notes) md.push(`- **意外だったこと・メモ**: ${o.notes}`);
+    md.push("");
+  }
+  writeFileSync(join(projectDir(id), "OUTCOMES.md"), md.join("\n"));
+  p.outcomeCount = list.length;
+  p.lastOutcomeAt = list.at(-1)?.createdAt || null;
+  saveProject(p);
+}
+
+export function addOutcome(id, o) {
+  const clean = (v, n = 4000) => String(v ?? "").trim().slice(0, n);
+  const action = clean(o.action);
+  const result = clean(o.result);
+  if (!action || !result) throw Object.assign(new Error("「やったこと」と「結果」は必須です"), { status: 400 });
+  const list = listOutcomes(id);
+  const n = list.reduce((m, x) => Math.max(m, Number(x.id.slice(2)) || 0), 0) + 1;
+  const item = {
+    id: `o-${n}`,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : now().slice(0, 10),
+    action, result,
+    hypothesis: clean(o.hypothesis), metric: clean(o.metric, 500), notes: clean(o.notes),
+    verdict: VERDICTS[o.verdict] ? o.verdict : "unknown",
+    createdAt: now(),
+  };
+  list.push(item);
+  saveOutcomes(id, list);
+  return item;
+}
+
+export function deleteOutcome(id, oid) {
+  saveOutcomes(id, listOutcomes(id).filter((o) => o.id !== oid));
 }

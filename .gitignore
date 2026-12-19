@@ -4,3 +4,4 @@ __pycache__/
 .env
 projects/*/stages/*/log.jsonl
 app/settings.local.json
+cache/

@@ -37,6 +37,7 @@ function toast(msg, onClick) {
   toast.timer = setTimeout(() => (t.hidden = true), onClick ? 10000 : 3500);
 }
 const badge = (st) => `<span class="badge ${esc(st || "idle")}">${STATUS[st] || STATUS.idle}</span>`;
+const usd = (n) => `$${(n || 0) < 0.995 ? (n || 0).toFixed(3) : (n || 0).toFixed(2)}`;
 const fmtDate = (s) => (s ? new Date(s).toLocaleString("ja-JP", { dateStyle: "short", timeStyle: "short" }) : "");
 
 marked.use({ renderer: { html: (t) => esc(t.text ?? t.raw ?? "") } });
@@ -121,11 +122,11 @@ function card(p) {
   const active = st.find((s) => ["running", "queued", "needs-input", "error"].includes(s));
   return `<a class="card" href="#/p/${p.id}">
     <h3>${esc(p.title)}</h3>
-    <div class="meta">${p.urls.length} 本の動画 · 更新 ${fmtDate(p.updatedAt)}</div>
+    <div class="meta">${p.urls.length} 本の動画 · 更新 ${fmtDate(p.updatedAt)}${p.costTotal ? ` · ${usd(p.costTotal)}` : ""}${p.outcomeCount ? ` · 実行記録 ${p.outcomeCount}` : ""}</div>
     <div class="dots">${st.map((s) => `<span class="dot ${s}"></span>`).join("")}</div>
     <div class="row" style="justify-content:space-between">
       <span class="meta">${current ? `次: ${current.label}` : "すべて完了"}</span>
-      ${active ? badge(active) : ""}
+      ${p.reviews?.["THESIS.md"] ? verdictBadge(p.reviews["THESIS.md"]) : ""}${active ? badge(active) : ""}
     </div>
   </a>`;
 }
@@ -140,6 +141,7 @@ async function renderLenses() {
       <div class="card" data-lens="${esc(l.name)}" style="cursor:pointer">
         <h3>${esc(l.name)}</h3>
         <div class="meta">${esc(l.description)}</div>
+        ${l.evidence.ok + l.evidence.mixed + l.evidence.ng ? `<div class="meta" style="margin-top:6px" title="実際に使った結果（EVIDENCE.md）">実績: ✔ ${l.evidence.ok} · △ ${l.evidence.mixed} · ✖ ${l.evidence.ng}</div>` : ""}
         <div class="row" style="margin-top:10px"><span class="cmd">/${esc(l.name)}</span><span class="meta">${l.files.map(esc).join(" · ")}</span></div>
       </div>`).join("")}</div>` : `<div class="empty">まだスキルがありません。案件の「スキル化」段階で作られます。</div>`}
     <div id="lensview" style="margin-top:20px"></div>`;
@@ -155,12 +157,12 @@ async function renderLenses() {
 }
 
 // -------------------------------------------------------------- project --
-const STEPS = () => [{ key: "input", label: "入力", desc: "URL と字幕" }, ...STAGES, { key: "tools", label: "ナビ・道具", desc: "次の一手と mattpocock スキル" }, { key: "files", label: "成果物", desc: "すべてのファイル" }];
+const STEPS = () => [{ key: "input", label: "入力", desc: "URL と字幕" }, ...STAGES, { key: "outcomes", label: "実行・検証", desc: "結果を記録しレンズに還元" }, { key: "tools", label: "ナビ・道具", desc: "次の一手と mattpocock スキル" }, { key: "files", label: "成果物", desc: "すべてのファイル" }];
 const toolRuns = (p) => Object.values(p.tools || {}).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 
 function signature(p) {
   return [...STAGES.map((s) => p.stages[s.key]), ...toolRuns(p)].map((s) => `${s.status}:${!!s.questions}:${s.updatedAt || ""}`).join("|") + p.files.length
-    + JSON.stringify(p.media || {}) + (p.uploads || []).join(",") + p.urls.length;
+    + JSON.stringify(p.media || {}) + (p.uploads || []).join(",") + p.urls.length + (p.outcomes || []).length + JSON.stringify(p.reviews || {});
 }
 
 async function renderProject(id, stepKey) {
@@ -182,14 +184,14 @@ async function renderProject(id, stepKey) {
     <div class="phead">
       <a href="#/" class="btn ghost">← 案件</a>
       <input class="title grow" id="ptitle" value="${esc(p.title)}">
-      <span class="meta" style="color:var(--muted);font-size:12px">${esc(p.id)}</span>
+      <span class="meta" style="color:var(--muted);font-size:12px" title="この案件で Claude に使った費用（概算）">${p.cost ? `費用 ${usd(p.cost)} · ` : ""}${esc(p.id)}</span>
     </div>
     <nav class="stepper">${steps.map((s, i) => {
       const st = p.stages[s.key]?.status;
       const def = STAGES.find((d) => d.key === s.key);
       const locked = def && def.needs.some((n) => p.stages[n].status !== "done") && st === "idle";
       return `<a class="step ${s.key === step.key ? "active" : ""} ${locked ? "locked" : ""}" href="#/p/${p.id}/${s.key}">
-        <div class="n">${s.key === "input" ? "START" : s.key === "files" ? "OUTPUT" : s.key === "tools" ? "NAVI" : `STEP ${i}`}</div>
+        <div class="n">${s.key === "input" ? "START" : s.key === "files" ? "OUTPUT" : s.key === "tools" ? "NAVI" : s.key === "outcomes" ? "LOOP" : `STEP ${i}`}</div>
         <div class="t">${s.label}</div>
         <div class="s">${st ? badge(st) : stepInfo(p, s.key)}</div>
       </a>`;
@@ -207,6 +209,7 @@ async function renderProject(id, stepKey) {
   const main = $("#main");
   if (step.key === "input") return inputView(main, p, { api, esc, toast, $, $$, reload });
   if (step.key === "files") return renderFiles(main, p);
+  if (step.key === "outcomes") return renderOutcomes(main, p);
   if (step.key === "tools") {
     if (!runKey) return renderTools(main, p);
     await renderRun(main, p, runKey);
@@ -219,6 +222,10 @@ async function renderProject(id, stepKey) {
 function stepInfo(p, key) {
   if (key === "input") return `<span class="badge">${p.urls.length} 本</span>`;
   if (key === "files") return `<span class="badge">${p.files.length} 件</span>`;
+  if (key === "outcomes") {
+    const learn = toolRuns(p).find((r) => r.tool === "learn");
+    return learn?.status === "needs-input" ? badge("needs-input") : `<span class="badge">${(p.outcomes || []).length} 件</span>`;
+  }
   const runs = toolRuns(p);
   const waiting = runs.filter((r) => r.status === "needs-input").length;
   const busy = runs.filter((r) => ["running", "queued"].includes(r.status)).length;
@@ -261,9 +268,11 @@ async function renderStage(main, p, key) {
       ${s.status === "stale" ? `<div class="errorbox" style="background:var(--warn-soft);color:var(--warn)">前の段階がやり直されたため、この結果は古い可能性があります。再実行してください。</div>` : ""}
       ${s.summary && !busy ? `<div class="summary">${esc(s.summary)}</div>` : ""}
       ${s.error ? `<div class="errorbox">${esc(s.error)}</div>` : ""}
+      ${costLine(s)}
       ${busy ? `<div class="empty">${s.status === "queued" ? "順番待ちです（他の案件が実行中）" : "Claude が作業中です。右のログで進み具合を確認できます。このページを離れても処理は続きます。"}</div>` : ""}
     </div>
     ${quickActions(p, key)}
+    <div id="review"></div>
     <div id="extra"></div>
     <div id="questions"></div>
     <div id="outputs"></div>
@@ -275,6 +284,11 @@ async function renderStage(main, p, key) {
   if (key === "frame") renderPurpose($("#extra"), p);
   if (key === "blueprint") renderBlueprintForm($("#extra"), p, blockedBy.length || busy);
   if (s.questions) renderQuestions($("#questions"), p, key, s.questions);
+  if (key === "thesis" && p.files.some((f) => f.path === "THESIS.md")) renderReview($("#review"), p, "thesis", "THESIS.md");
+  if (key === "blueprint") {
+    const bps = p.files.filter((f) => STAGE_FILES.blueprint(f.path)).map((f) => f.path);
+    if (bps.length) renderReview($("#review"), p, "blueprint", bps.at(-1), bps);
+  }
 
   const out = $("#outputs");
   if (key === "lens") return renderLensOutputs(out, p);
@@ -493,9 +507,7 @@ function renderTools(main, p) {
       <div class="row"><h2 style="margin:0">次の一手</h2>${navi ? badge(navi.status) : ""}<span class="grow"></span>
         <button class="btn primary" id="navi">${navi ? "もう一度相談する" : "次の一手を相談する"}</button></div>
       <p class="sub" style="margin:0">案件の状態を診断し、パイプラインの段階か mattpocock スキルの中から、今やるべきことを理由付きで推奨します（ask-matt の地図を使用）。</p>
-      ${navi?.recommendations?.length ? `<ol class="recs">${navi.recommendations.map((r, i) => `
-        <li><div class="grow"><b>${esc(r.title)}</b><div class="meta">${esc(r.reason || "")}</div></div>
-        <button class="btn ${i === 0 ? "primary" : ""}" data-rec="${i}">${r.type === "stage" ? "段階へ" : "実行"}</button></li>`).join("")}</ol>`
+      ${navi?.recommendations?.length ? recsHTML(navi.recommendations)
         : navi && ["running", "queued"].includes(navi.status) ? `<div class="empty">診断中…</div>` : ""}
     </div>
     ${groups.map((g) => `<section><h2 style="margin:20px 0 10px">${esc(g)}</h2><div class="cards">${TOOLS.filter((t) => t.group === g).map((t) => `
@@ -514,14 +526,7 @@ function renderTools(main, p) {
     </section>`;
 
   $("#navi", main).onclick = () => startToolRun(p, "navigator", {});
-  for (const b of $$("[data-rec]", main)) {
-    b.onclick = async () => {
-      const r = navi.recommendations[Number(b.dataset.rec)];
-      if (r.type === "stage") {
-        location.hash = `#/p/${p.id}/${r.key}`;
-      } else await startToolRun(p, r.key, r.input || {});
-    };
-  }
+  bindRecs(main, p, navi?.recommendations);
   for (const c of $$("[data-tool]", main)) c.onclick = () => toolForm(p, TOOLS.find((t) => t.key === c.dataset.tool));
 }
 
@@ -555,6 +560,8 @@ async function renderRun(main, p, key) {
       ${r.input?.topic ? `<div class="meta">依頼: ${esc(r.input.topic)}</div>` : ""}
       ${r.summary && !busy ? `<div class="summary">${esc(r.summary)}</div>` : ""}
       ${r.error ? `<div class="errorbox">${esc(r.error)}</div>` : ""}
+      ${costLine(r)}
+      ${r.review ? reviewCard(r.review) : ""}
       ${busy ? `<div class="empty">${r.status === "queued" ? "順番待ちです" : "実行中です。右のログで進み具合を確認できます。"}</div>` : ""}
     </div>
     <div id="questions"></div>
@@ -569,6 +576,156 @@ async function renderRun(main, p, key) {
   if (uniq.length) {
     $("#outputs").innerHTML = `<div class="panel"><h3>出力</h3><div id="ft"></div></div>`;
     await fileTabs($("#ft"), uniq.map((path) => ({ label: path, load: () => api(`/api/projects/${p.id}/file?path=${encodeURIComponent(path)}`) })));
+  }
+}
+
+function bindRecs(box, p, recs) {
+  for (const b of $$("[data-rec]", box)) {
+    b.onclick = async () => {
+      const r = recs[Number(b.dataset.rec)];
+      if (r.type === "stage") location.hash = `#/p/${p.id}/${r.key}`;
+      else await startToolRun(p, r.key, r.input || {});
+    };
+  }
+}
+const recsHTML = (recs) => `<ol class="recs">${recs.map((r, i) => `
+  <li><div class="grow"><b>${esc(r.title)}</b><div class="meta">${esc(r.reason || "")}</div></div>
+  <button class="btn ${i === 0 ? "primary" : ""}" data-rec="${i}">${r.type === "stage" ? "段階へ" : "実行"}</button></li>`).join("")}</ol>`;
+
+function costLine(u) {
+  if (!u?.runs) return "";
+  const t = u.tokens;
+  return `<div class="meta costline">費用 ${usd(u.cost)}（${u.runs} 回、直近 ${usd(u.lastCost)}）· モデル ${esc(u.model || "既定")}${u.sessionId ? ` · 会話 <code>${esc(u.sessionId.slice(0, 8))}</code>` : ""}${t?.cacheRead ? ` · キャッシュ読込 ${Math.round(t.cacheRead / 1000)}k トークン` : ""}</div>`;
+}
+
+// --------------------------------------------------------------- review --
+const AXES = [
+  ["traceability", "追跡可能性"], ["novelty", "動画からの差分"], ["argument", "論証の強さ"],
+  ["feasibility", "実現可能性"], ["testability", "検証可能性（撤退基準）"],
+];
+const verdictBadge = (r) => `<span class="badge ${r.verdict === "pass" ? "done" : "needs-input"}">審査 ${r.verdict === "pass" ? "合格" : "要改訂"}</span>`;
+
+function reviewCard(r) {
+  const scores = r.scores || {};
+  const total = AXES.reduce((s, [k]) => s + (Number(scores[k]) || 0), 0);
+  return `<div class="scores">
+    <div class="row">${verdictBadge(r)}<b>${total} / 25</b>${r.file ? `<span class="meta">${esc(r.file)}</span>` : ""}</div>
+    ${AXES.map(([k, label]) => {
+      const v = Number(scores[k]) || 0;
+      return `<div class="score"><span>${label}</span><span class="bar"><i style="width:${v * 20}%" class="${v <= 2 ? "low" : v >= 4 ? "high" : ""}"></i></span><b>${v}</b></div>`;
+    }).join("")}
+  </div>`;
+}
+
+function renderReview(box, p, stage, target, choices = null) {
+  const r = p.reviews?.[target];
+  const runs = toolRuns(p).filter((x) => x.tool === "review" && x.input?.target === target);
+  const busy = runs.find((x) => ["running", "queued"].includes(x.status));
+  const stageBusy = ["running", "queued"].includes(p.stages[stage].status);
+  const findings = r?.findings || [];
+  box.innerHTML = `<div class="panel stack reviewpanel">
+    <div class="row"><h2 style="margin:0">独立審査</h2>${r ? verdictBadge(r) : ""}<span class="grow"></span>
+      ${choices ? `<select id="rvtarget" style="width:auto">${choices.map((c) => `<option ${c === target ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}
+      <button class="btn ${r ? "" : "primary"}" id="rvstart" ${busy || stageBusy ? "disabled" : ""}>${busy ? "審査中…" : r ? "もう一度審査" : "審査する"}</button></div>
+    <p class="sub" style="margin:0">書き手とは別の Claude が、新しい文脈で <code>${esc(target)}</code> を採点します。書き手の途中経過は読ませません。</p>
+    ${r ? reviewCard(r) : ""}
+    ${findings.length ? `<form id="rvform" class="stack">
+      <h3 style="margin:8px 0 0">指摘（反映するものを選ぶ）</h3>
+      ${findings.map((f, i) => `<label class="finding sev-${esc(f.severity)}"><input type="checkbox" value="${i}" ${f.severity !== "軽" ? "checked" : ""}>
+        <span><b>${esc(f.severity || "")}</b> ${esc(f.section || "")} — ${esc(f.issue)}<br><span class="meta">→ ${esc(f.fix || "")}</span></span></label>`).join("")}
+      <textarea name="note" placeholder="補足（任意）: 例「担当者は自分にする」"></textarea>
+      <div class="row"><span class="grow"></span><button class="btn primary" ${stageBusy ? "disabled" : ""}>選んだ指摘を反映して改訂</button></div>
+    </form>` : ""}
+  </div>`;
+  $("#rvtarget", box)?.addEventListener("change", (e) => renderReview(box, p, stage, e.target.value, choices));
+  $("#rvstart", box).onclick = () => startToolRun(p, "review", { target });
+  const form = $("#rvform", box);
+  if (form) form.onsubmit = async (e) => {
+    e.preventDefault();
+    const picked = $$("input[type=checkbox]:checked", form).map((c) => findings[Number(c.value)]);
+    if (!picked.length) return toast("反映する指摘を 1 つ以上選んでください");
+    await runStage(p, stage, { revise: { file: r.file, target, findings: picked, note: form.note.value.trim() } });
+  };
+}
+
+// ------------------------------------------------------------- outcomes --
+const VERDICT_LABEL = { worked: "うまくいった", partial: "部分的", failed: "うまくいかなかった", unknown: "まだ分からない" };
+
+async function renderOutcomes(main, p) {
+  const list = p.outcomes || [];
+  const learn = toolRuns(p).find((r) => r.tool === "learn");
+  const thesisDone = p.stages.thesis?.status === "done";
+  const learnBusy = learn && ["running", "queued"].includes(learn.status);
+  main.innerHTML = `
+    <div class="panel stack">
+      <h2 style="margin:0">実行・検証</h2>
+      <p class="sub" style="margin:0">論考は仮説です。「最初の一歩」などを実際にやってみたら、結果をここに記録してください。記録を論考の命題と突き合わせ、分かったことを<b>スキル（レンズ）に戻す</b>ことで、次の案件でのスキルが賢くなります。</p>
+      ${thesisDone ? `<div class="row"><a class="btn ghost" href="#/p/${p.id}/thesis">論考（最初の一歩・撤退基準）を見る →</a></div>` : `<div class="empty">まだ論考がありません。論考の前に試したことを記録しても構いません。</div>`}
+    </div>
+    <form class="panel stack" id="oform">
+      <h2 style="margin:0">結果を記録</h2>
+      <div class="row">
+        <div><label class="field">日付</label><input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+        <div class="grow"><label class="field">確かめたかった命題・予測（任意）</label><input type="text" name="hypothesis" placeholder="例: 確認待ちを一覧にすると、停滞が週 2 件減る"></div>
+      </div>
+      <div><label class="field">やったこと *</label><textarea name="action" required placeholder="例: チームの確認待ちを一覧にし、朝会で 5 分だけ見た（2 週間）"></textarea></div>
+      <div><label class="field">結果（観察したこと） *</label><textarea name="result" required placeholder="例: 2 週目に停滞が 6 件 → 3 件。ただし 1 人に確認が集中した"></textarea></div>
+      <div class="row">
+        <div class="grow"><label class="field">指標（任意）</label><input type="text" name="metric" placeholder="例: 停滞件数 6 → 3"></div>
+        <div class="grow"><label class="field">自己評価</label><div class="chips" id="verdict">${Object.entries(VERDICT_LABEL).map(([k, v]) => `<span class="chip ${k === "unknown" ? "on" : ""}" data-v="${k}">${v}</span>`).join("")}</div></div>
+      </div>
+      <div><label class="field">意外だったこと・メモ（任意）</label><textarea name="notes"></textarea></div>
+      <div class="row"><span class="grow"></span><button class="btn primary">記録する</button></div>
+    </form>
+    <section class="panel stack">
+      <div class="row"><h2 style="margin:0">実行記録</h2><span class="badge">${list.length} 件</span><span class="grow"></span>
+        <button class="btn ${list.length ? "primary" : ""}" id="learn" ${!list.length || learnBusy ? "disabled" : ""}>${learnBusy ? "検証中…" : "検証してレンズに還元"}</button></div>
+      ${list.length ? `<table class="runs outcomes">${[...list].reverse().map((o) => `<tr>
+        <td class="meta">${esc(o.date)}<br><span class="badge v-${esc(o.verdict)}">${VERDICT_LABEL[o.verdict] || ""}</span></td>
+        <td><b>${esc(o.action)}</b><div>${esc(o.result)}</div>${o.metric ? `<div class="meta">指標: ${esc(o.metric)}</div>` : ""}${o.hypothesis ? `<div class="meta">命題: ${esc(o.hypothesis)}</div>` : ""}${o.notes ? `<div class="meta">メモ: ${esc(o.notes)}</div>` : ""}</td>
+        <td><button class="btn ghost" data-del="${esc(o.id)}" title="削除">✕</button></td></tr>`).join("")}</table>`
+        : `<div class="empty">まだ記録がありません。</div>`}
+    </section>
+    <div id="learnbox"></div>`;
+
+  const form = $("#oform", main);
+  $("#verdict", form).onclick = (e) => {
+    const c = e.target.closest(".chip");
+    if (!c) return;
+    $$(".chip", form).forEach((x) => x.classList.toggle("on", x === c));
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/api/projects/${p.id}/outcomes`, { method: "POST", body: {
+        date: form.date.value, hypothesis: form.hypothesis.value, action: form.action.value, result: form.result.value,
+        metric: form.metric.value, notes: form.notes.value, verdict: $(".chip.on", form)?.dataset.v,
+      } });
+      state.dirty = false;
+      toast("記録しました。たまったら「検証してレンズに還元」を押してください");
+      reload();
+    } catch (err) { toast(err.message); }
+  };
+  for (const b of $$("[data-del]", main)) {
+    b.onclick = async () => {
+      if (!confirm("この記録を削除しますか？")) return;
+      await api(`/api/projects/${p.id}/outcomes/${b.dataset.del}`, { method: "DELETE" });
+      reload();
+    };
+  }
+  $("#learn", main).onclick = () => startToolRun(p, "learn", {});
+
+  if (learn) {
+    const box = $("#learnbox", main);
+    box.innerHTML = `<div class="panel stack">
+      <div class="row"><h2 style="margin:0">直近の検証</h2>${badge(learn.status)}<span class="grow"></span><a class="btn ghost" href="#/p/${p.id}/tools/${learn.key}">詳細・回答 →</a></div>
+      ${learn.summary ? `<div class="summary">${esc(learn.summary)}</div>` : ""}
+      ${learn.status === "needs-input" ? `<div class="empty">レンズへの変更案の承認待ちです。「詳細・回答」から確認してください。</div>` : ""}
+      ${learn.recommendations?.length ? `<h3 style="margin:4px 0 0">次の一手</h3>${recsHTML(learn.recommendations)}` : ""}
+      ${p.files.some((f) => f.path === "LEARNING.md") ? `<div id="lf"></div>` : ""}
+    </div>`;
+    bindRecs(box, p, learn.recommendations || []);
+    if ($("#lf", box)) await fileTabs($("#lf", box), [{ label: "LEARNING.md", load: () => api(`/api/projects/${p.id}/file?path=LEARNING.md`) }]);
   }
 }
 

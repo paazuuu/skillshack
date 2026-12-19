@@ -1,18 +1,25 @@
 // Job queue: runs stages for many projects in parallel (one job per project at a time).
+//
+// State lives on disk, so a restart loses nothing: each job's input is in stages/<key>/extra.json
+// and its status in project.json. recover() re-queues whatever was queued or running.
+// Cost: each run records its Claude session, model and cost; later rounds (and, by default, later
+// stages of the same project) resume that session instead of starting cold.
 import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { ROOT } from "./paths.mjs";
-import { buildPrompt, stageOf } from "./stages.mjs";
+import { buildPrompt, continuePrompt, stageOf } from "./stages.mjs";
 import { buildToolPrompt, toolOf } from "./tools.mjs";
 import {
   getProject, saveProject, setStage, markDownstreamStale, projectDir, stageDir,
-  uploadFor, readJSON, writeJSON, isTool, createToolRun,
+  uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects,
 } from "./projects.mjs";
 import { mockRun } from "./mock.mjs";
-import { fetchOptions } from "./settings.mjs";
-import { mediaFor } from "./media.mjs";
+import { fetchOptions, getSettings, modelFor } from "./settings.mjs";
+import { mediaFor, recoverDownloads } from "./media.mjs";
+import { videoKey, restore, storeTranscript, storeDigests, chunkTranscript } from "./cache.mjs";
 
 export const events = new EventEmitter();
 events.setMaxListeners(100);
@@ -67,13 +74,22 @@ export function readLog(projectId, stage) {
   return readFileSync(p, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
 
+const unitOf = (p, key) => (isTool(key) ? p.tools[key] : p.stages[key]) || {};
+
+function push(projectId, stage, extra) {
+  const dir = stageDir(projectId, stage);
+  mkdirSync(dir, { recursive: true });
+  writeJSON(join(dir, "extra.json"), extra); // persisted: a restart re-queues with the same input
+  queue.push({ projectId, stage, extra });
+  setStage(projectId, stage, { status: "queued", error: null });
+  emit(projectId, "project");
+}
+
 export function enqueue(projectId, stage, extra = {}) {
   const p = getProject(projectId);
   if (isTool(stage)) {
     if (!p.tools[stage]) throw Object.assign(new Error("unknown tool run"), { status: 404 });
-    queue.push({ projectId, stage, extra });
-    setStage(projectId, stage, { status: "queued", error: null });
-    emit(projectId, "project");
+    push(projectId, stage, extra);
     return pump();
   }
   const def = stageOf(stage);
@@ -89,9 +105,7 @@ export function enqueue(projectId, stage, extra = {}) {
   if (running.get(projectId)?.stage === stage || queue.some((j) => j.projectId === projectId && j.stage === stage)) {
     throw Object.assign(new Error("この段階はすでに実行中です"), { status: 409 });
   }
-  queue.push({ projectId, stage, extra });
-  setStage(projectId, stage, { status: "queued", error: null });
-  emit(projectId, "project");
+  push(projectId, stage, extra);
   pump();
 }
 
@@ -102,7 +116,7 @@ export function startFresh(projectId, stage, extra = {}) {
   enqueue(projectId, stage, extra);
 }
 
-/** Start a mattpocock (or navigator) tool run for a project. */
+/** Start a mattpocock (or own) tool run for a project. */
 export function startTool(projectId, tool, input = {}) {
   if (!toolOf(tool)) throw Object.assign(new Error("unknown tool"), { status: 400 });
   const run = createToolRun(projectId, tool, input);
@@ -114,7 +128,10 @@ export function cancel(projectId, stage) {
   const i = queue.findIndex((j) => j.projectId === projectId && j.stage === stage);
   if (i >= 0) queue.splice(i, 1);
   const r = running.get(projectId);
-  if (r?.stage === stage && r.child) r.child.kill("SIGTERM");
+  if (r?.stage === stage && r.child) {
+    r.cancelled = true;
+    r.child.kill("SIGTERM");
+  }
   setStage(projectId, stage, { status: "idle", error: "中止しました" });
   emit(projectId, "project");
 }
@@ -132,15 +149,57 @@ export function answer(projectId, stage, answers) {
   const onlyApprovals = q.questions.every(
     (qq) => qq.kind === "confirm" && answers[qq.id]?.accept === true && !answers[qq.id]?.value,
   );
-  if (onlyApprovals) {
+  // learn applies lens changes only after approval, so an approval there still needs a run.
+  const needsRun = isTool(stage) && getProject(projectId).tools[stage]?.tool === "learn";
+  if (onlyApprovals && !needsRun) {
     const result = readJSON(join(dir, "result.json"), {});
     writeJSON(join(dir, "result.json"), { ...result, status: "done" });
     setStage(projectId, stage, { status: "done", summary: result.summary || "承認しました" });
+    afterDone(projectId, stage, result);
     emit(projectId, "project");
     return { rerun: false };
   }
   enqueue(projectId, stage, readJSON(join(dir, "extra.json"), {}));
   return { rerun: true };
+}
+
+/**
+ * After a restart: re-queue stages and tool runs left queued or running (running ones resume
+ * their Claude session with a "you were interrupted" prompt). SKILLSHACK_RECOVER=off only marks them.
+ */
+export function recover() {
+  const mode = process.env.SKILLSHACK_RECOVER || "resume";
+  const jobs = [];
+  for (const p of listProjects()) {
+    const units = [...Object.entries(p.stages || {}), ...Object.entries(p.tools || {})];
+    for (const [key, st] of units) {
+      if (!["running", "queued"].includes(st?.status)) continue;
+      const dir = stageDir(p.id, key);
+      if (existsSync(join(dir, "questions.json"))) {
+        setStage(p.id, key, { status: "needs-input" });
+        continue;
+      }
+      if (mode === "off") {
+        setStage(p.id, key, { status: "error", error: "サーバーの再起動で中断しました。再実行してください。" });
+        continue;
+      }
+      jobs.push({ projectId: p.id, stage: key, at: st.updatedAt || "", extra: { ...readJSON(join(dir, "extra.json"), {}), _recovered: st.status === "running" } });
+    }
+  }
+  jobs.sort((a, b) => a.at.localeCompare(b.at));
+  for (const j of jobs) {
+    log(j.projectId, j.stage, `♻ サーバーの再起動で${j.extra._recovered ? "中断" : "待機"}していた実行を再開します`);
+    queue.push({ projectId: j.projectId, stage: j.stage, extra: j.extra });
+    setStage(j.projectId, j.stage, { status: "queued", error: null });
+  }
+  const downloads = recoverDownloads();
+  pump();
+  return { jobs: jobs.length, downloads };
+}
+
+/** Stop child processes on shutdown; their status stays "running" so recover() picks them up. */
+export function shutdown() {
+  for (const r of running.values()) r.child?.kill("SIGTERM");
 }
 
 function pump() {
@@ -162,17 +221,37 @@ function pump() {
   }
 }
 
+/** Which model, whether to resume a session, and which prompt to send. */
+function plan(p, stage, extra, history) {
+  const s = getSettings();
+  const unit = unitOf(p, stage);
+  const tool = isTool(stage) ? toolOf(unit.tool) : null;
+  const model = modelFor(tool ? tool.key : stage) || CFG.model;
+  const full = () => (tool ? buildToolPrompt(p, unit) : buildPrompt(p, stage, extra));
+  if (tool?.fresh || s.sessionMode === "off") return { model, prompt: full(), full, why: tool?.fresh ? "新規（独立審査のため）" : "新規" };
+  if (unit.sessionId && extra._recovered) return { model, resume: unit.sessionId, prompt: continuePrompt(p, stage, "recover"), full, why: "中断した会話を再開" };
+  if (unit.sessionId && history.length) return { model, resume: unit.sessionId, prompt: continuePrompt(p, stage), full, why: "この段階の会話を継続" };
+  const chain = p.session;
+  if (s.sessionMode === "project" && chain?.id && chain.length < s.maxChain && stage !== "digest" && !extra.revise) {
+    return { model, resume: chain.id, prompt: full(), full, why: `案件の会話を継続（${chain.length + 1}/${s.maxChain}）`, chained: true };
+  }
+  return { model, prompt: full(), full, why: "新規" };
+}
+
 async function run({ projectId, stage, extra }) {
   const dir = stageDir(projectId, stage);
   mkdirSync(dir, { recursive: true });
-  writeJSON(join(dir, "extra.json"), extra);
+  const { _recovered, ...persist } = extra;
+  writeJSON(join(dir, "extra.json"), persist);
   rmSync(join(dir, "result.json"), { force: true });
   setStage(projectId, stage, { status: "running", error: null, startedAt: new Date().toISOString() });
   emit(projectId, "project");
   log(projectId, stage, `▶ 開始（エンジン: ${CFG.engine}）`);
 
+  const history = readJSON(join(dir, "history.json"), []);
   if (stage === "digest") {
-    const fetched = await fetchTranscripts(projectId);
+    const reuse = history.length && extra.transcripts?.length && extra.transcripts.every((t) => t.ok);
+    const fetched = reuse ? extra.transcripts : await fetchTranscripts(projectId);
     const missing = fetched.filter((f) => !f.ok);
     if (missing.length) {
       writeJSON(join(dir, "questions.json"), {
@@ -193,15 +272,64 @@ async function run({ projectId, stage, extra }) {
       return finish(projectId, stage);
     }
     extra = { ...extra, transcripts: fetched };
+    writeJSON(join(dir, "extra.json"), { ...persist, transcripts: fetched });
   }
 
   const p = getProject(projectId);
-  const prompt = isTool(stage) ? buildToolPrompt(p, p.tools[stage]) : buildPrompt(p, stage, extra);
-  writeFileSync(join(dir, "prompt.md"), prompt);
-  if (CFG.engine === "mock") await mockRun(p, stage, extra, (l) => log(projectId, stage, l));
-  else await runClaude(projectId, stage, prompt);
+  const pl = plan(p, stage, extra, history);
+  writeFileSync(join(dir, "prompt.md"), pl.prompt);
+  log(projectId, stage, `🧠 モデル: ${pl.model || "既定"} / ${pl.why}${pl.resume ? `（${pl.resume.slice(0, 8)}…）` : ""}`);
+  let meta;
+  if (CFG.engine === "mock") {
+    await mockRun(p, stage, extra, (l) => log(projectId, stage, l));
+    meta = mockMeta(pl);
+    log(projectId, stage, `🏁 success / $${meta.cost.toFixed(3)}（デモの見積り）`);
+  } else {
+    meta = await runClaude(projectId, stage, pl.prompt, pl);
+    if (meta.failed && pl.resume && !existsSync(join(dir, "result.json")) && !running.get(projectId)?.cancelled) {
+      log(projectId, stage, "↻ 会話を継続できなかったため、新しい会話でやり直します");
+      const prompt = pl.full();
+      writeFileSync(join(dir, "prompt.md"), prompt);
+      const again = await runClaude(projectId, stage, prompt, { model: pl.model });
+      meta = { ...again, cost: (again.cost || 0) + (meta.cost || 0), resumed: false };
+      pl.chained = false;
+      pl.resume = null;
+    }
+    if (meta.failed && !existsSync(join(dir, "result.json"))) {
+      record(projectId, stage, meta, pl);
+      throw new Error(meta.error);
+    }
+  }
+  record(projectId, stage, meta, pl);
   return finish(projectId, stage);
 }
+
+const FACTOR = { haiku: 0.25, sonnet: 1, opus: 1.7, "": 1 };
+function mockMeta(pl) {
+  const base = pl.resume ? 0.04 : 0.18;
+  return { sessionId: pl.resume || `mock-${randomBytes(6).toString("hex")}`, cost: base * (FACTOR[pl.model] ?? 1), durationMs: 400, resumed: !!pl.resume };
+}
+
+/** Store the session, model and cost of a run on the unit, and the project's session chain. */
+function record(projectId, stage, meta, pl) {
+  const p = getProject(projectId);
+  const u = isTool(stage) ? p.tools[stage] : p.stages[stage];
+  if (!u) return;
+  u.cost = round((u.cost || 0) + (meta.cost || 0));
+  u.lastCost = round(meta.cost || 0);
+  u.runs = (u.runs || 0) + 1;
+  u.model = pl.model || "";
+  if (meta.sessionId) u.sessionId = meta.sessionId;
+  if (meta.tokens) u.tokens = meta.tokens;
+  const tool = isTool(stage) ? toolOf(u.tool) : null;
+  if (meta.sessionId && !tool?.fresh) {
+    if (pl.chained) p.session = { id: meta.sessionId, length: (p.session?.length || 0) + 1, at: new Date().toISOString() };
+    else if (!pl.resume) p.session = { id: meta.sessionId, length: 1, at: new Date().toISOString() };
+  }
+  p.costTotal = round((p.costTotal || 0) + (meta.cost || 0));
+  saveProject(p);
+}
+const round = (n) => Math.round(n * 10000) / 10000;
 
 function finish(projectId, stage) {
   const dir = stageDir(projectId, stage);
@@ -224,10 +352,36 @@ function finish(projectId, stage) {
     summary: result.summary || "",
     outputs: result.outputs || [],
     ...(Array.isArray(result.recommendations) ? { recommendations: result.recommendations } : {}),
+    ...(result.review ? { review: result.review } : {}),
     error: status === "error" ? result.summary || "needs-input なのに questions.json がありません" : null,
   });
   if (!isTool(stage) && (status === "done" || status === "needs-input")) markDownstreamStale(projectId, stage);
+  if (status === "done") afterDone(projectId, stage, result);
   log(projectId, stage, `■ 終了: ${status}`);
+}
+
+/** Side effects of a finished unit: cache digests, file reviews, start the automatic review. */
+function afterDone(projectId, stage, result) {
+  const p = getProject(projectId);
+  if (stage === "digest" && getSettings().reuseCache) {
+    const keys = storeDigests(join(projectDir(projectId), "digests"));
+    if (keys.length) log(projectId, stage, `🗃 確定したダイジェストを他の案件のために保存: ${keys.join(", ")}`);
+  }
+  if (isTool(stage) && result.review) {
+    const r = result.review;
+    const target = String(r.target || p.tools[stage].input?.target || "THESIS.md").replace(`projects/${projectId}/`, "");
+    p.reviews ||= {};
+    p.reviews[target] = { ...r, target, runKey: stage, at: new Date().toISOString() };
+    saveProject(p);
+  }
+  const isRevision = !!readJSON(join(stageDir(projectId, stage), "extra.json"), {}).revise;
+  if (getSettings().autoReview && (stage === "thesis" || stage === "blueprint")) {
+    const target = stage === "thesis" ? "THESIS.md" : (result.outputs || []).find((o) => o.startsWith("blueprints/"));
+    if (target) {
+      log(projectId, stage, `🧑‍⚖️ 自動審査を開始します: ${target}${isRevision ? "（改訂後の再審査）" : ""}`);
+      startTool(projectId, "review", { target });
+    }
+  }
 }
 
 function runProcess(cmd, args, opts, onLine) {
@@ -253,13 +407,22 @@ function runProcess(cmd, args, opts, onLine) {
 async function fetchTranscripts(projectId) {
   const p = getProject(projectId);
   const opt = fetchOptions();
+  const reuse = getSettings().reuseCache;
+  const digests = join(projectDir(projectId), "digests");
   const out = [];
   if (opt.args.length && process.env.SKILLSHACK_OFFLINE !== "1") log(projectId, "digest", `🔑 設定: ${opt.args.join(" ")}`);
   for (const [index, url] of p.urls.entries()) {
-    const args = ["skills/video-thinking/bili-digest/scripts/fetch_bilibili.py", url, "--out", relative(ROOT, join(projectDir(projectId), "digests"))];
     const up = uploadFor(projectId, index);
     const media = !up && mediaFor(projectId, index);
     if (!url && !up && !media) continue;
+    const key = !up && !media && videoKey(url);
+    const hit = reuse && key && restore(key, join(digests, key));
+    if (hit) {
+      log(projectId, "digest", `♻ キャッシュから再利用 ${index + 1}/${p.urls.length}: ${key}（字幕${hit.digest ? "＋確定済みダイジェスト" : ""}。取得と文字起こしを省略）`);
+      out.push(withParts(projectId, { index, url, ok: true, folder: relative(ROOT, join(digests, key)), cachedDigest: hit.digest }));
+      continue;
+    }
+    const args = ["skills/video-thinking/bili-digest/scripts/fetch_bilibili.py", url, "--out", relative(ROOT, digests)];
     args.push("--id", `row-${index + 1}`);
     const name = p.media?.[index]?.source === "upload" ? p.media[index].name : "";
     if (name) args.push("--title", name.replace(/\.[^.]+$/, ""));
@@ -273,8 +436,10 @@ async function fetchTranscripts(projectId) {
       (line) => /^\[(info|warn)\]/.test(line) && log(projectId, "digest", `  ${line}`));
     if (r.status === 0) {
       const info = JSON.parse(r.stdout.trim().split("\n").pop());
+      const folder = info.folder.startsWith("/") ? info.folder : join(ROOT, info.folder);
       log(projectId, "digest", `✔ ${info.title}（${info.source}, ${info.cues} 行${info.login ? ", ログイン済み" : ""}）`);
-      out.push({ index, url, ok: true, folder: relative(ROOT, info.folder.startsWith("/") ? info.folder : join(ROOT, info.folder)) });
+      if (reuse && storeTranscript(folder)) log(projectId, "digest", "🗃 字幕を他の案件のために保存しました");
+      out.push(withParts(projectId, { index, url, ok: true, folder: relative(ROOT, folder) }));
     } else {
       const lines = (r.stderr || "").trim().split("\n");
       const err = lines.filter((l) => /^\[(error|warn)\]/.test(l)).slice(-2).join(" / ") || lines.slice(-1)[0];
@@ -285,16 +450,27 @@ async function fetchTranscripts(projectId) {
   return out;
 }
 
-function runClaude(projectId, stage, prompt) {
-  return new Promise((resolveRun, reject) => {
+/** Long transcripts are split so the digest can be written part by part. */
+function withParts(projectId, t) {
+  const parts = chunkTranscript(join(ROOT, t.folder));
+  if (parts.length) log(projectId, "digest", `✂ 長い字幕を ${parts.length} 分割しました（部分ごとに要約してから統合）`);
+  return parts.length ? { ...t, parts } : t;
+}
+
+/** One `claude -p` invocation. Resolves with { sessionId, cost, durationMs, tokens, failed, error }. */
+function runClaude(projectId, stage, prompt, { model, resume } = {}) {
+  return new Promise((resolveRun) => {
     const headless = readFileSync(join(ROOT, "app", "HEADLESS.md"), "utf8");
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
       "--append-system-prompt", headless];
-    if (CFG.model) args.push("--model", CFG.model);
+    if (resume) args.push("--resume", resume);
+    if (model) args.push("--model", model);
     args.push("--allowedTools", ...CFG.allowedTools);
     const child = spawn("claude", args, { cwd: ROOT, env: process.env });
-    running.get(projectId).child = child;
+    const slot = running.get(projectId);
+    if (slot) slot.child = child;
     child.stdin.end(prompt);
+    const meta = { sessionId: null, cost: 0, durationMs: 0, tokens: null, resumed: !!resume };
     const timer = setTimeout(() => {
       log(projectId, stage, `⏱ ${CFG.timeoutMin} 分を超えたため中止`);
       child.kill("SIGTERM");
@@ -307,30 +483,34 @@ function runClaude(projectId, stage, prompt) {
       while ((i = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, i).trim();
         buf = buf.slice(i + 1);
-        if (line) describe(projectId, stage, line);
+        if (line) describe(projectId, stage, line, meta);
       }
     });
     let stderr = "";
     child.stderr.on("data", (c) => (stderr += c));
     child.on("error", (e) => {
       clearTimeout(timer);
-      reject(e);
+      resolveRun({ ...meta, failed: true, error: `claude を起動できません: ${e.message}` });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (code !== 0 && !existsSync(join(stageDir(projectId, stage), "result.json"))) {
-        reject(new Error(`claude が終了コード ${code} で終了: ${stderr.trim().slice(-400)}`));
-      } else resolveRun();
+      const failed = code !== 0;
+      resolveRun({ ...meta, failed, error: failed ? `claude が終了コード ${code} で終了: ${stderr.trim().slice(-400)}` : null });
     });
   });
 }
 
-function describe(projectId, stage, line) {
+function describe(projectId, stage, line, meta) {
   let ev;
   try {
     ev = JSON.parse(line);
   } catch {
     return log(projectId, stage, line.slice(0, 300));
+  }
+  if (ev.session_id && !meta.sessionId) {
+    meta.sessionId = ev.session_id;
+    // Saved at once, so a run cut off by a restart can be resumed.
+    setStage(projectId, stage, { sessionId: ev.session_id });
   }
   if (ev.type === "assistant") {
     for (const c of ev.message?.content || []) {
@@ -342,7 +522,12 @@ function describe(projectId, stage, line) {
       }
     }
   } else if (ev.type === "result") {
-    const cost = ev.total_cost_usd != null ? ` / $${ev.total_cost_usd.toFixed(3)}` : "";
-    log(projectId, stage, `🏁 ${ev.subtype}${cost} / ${Math.round((ev.duration_ms || 0) / 1000)}s`);
+    meta.cost = Number(ev.total_cost_usd || 0);
+    meta.durationMs = ev.duration_ms || 0;
+    const u = ev.usage || {};
+    meta.tokens = { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
+    const cost = ev.total_cost_usd != null ? ` / $${meta.cost.toFixed(3)}` : "";
+    const cache = meta.tokens.cacheRead ? ` / キャッシュ読込 ${Math.round(meta.tokens.cacheRead / 1000)}k` : "";
+    log(projectId, stage, `🏁 ${ev.subtype}${cost} / ${Math.round(meta.durationMs / 1000)}s${cache}`);
   }
 }

@@ -161,3 +161,25 @@ table.runs td { padding: 8px 6px; border-bottom: 1px solid var(--line); }
 .vstatus { padding-left: 36px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
 .vstatus:empty { display: none; }
 .hint { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+
+/* cost, review, outcomes */
+.costline { font-size: 12px; }
+.costline code { font-size: 11px; }
+.scores { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbf9; }
+.score { display: grid; grid-template-columns: 12em 1fr 1.5em; align-items: center; gap: 10px; font-size: 13px; }
+.score .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.score .bar i { display: block; height: 100%; background: var(--accent); }
+.score .bar i.low { background: var(--err); }
+.score .bar i.high { background: var(--ok); }
+.finding { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; cursor: pointer; }
+.finding.sev-重大 { border-left-color: var(--err); }
+.finding.sev-中 { border-left-color: var(--warn); }
+.finding.sev-軽 { border-left-color: var(--line); }
+.finding input { margin-top: 4px; }
+input[type=date], input[type=number] { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+table.models td { padding: 3px 12px 3px 0; }
+table.models select { width: auto; min-width: 200px; }
+.outcomes td { vertical-align: top; }
+.badge.v-worked { background: var(--ok-soft); color: var(--ok); }
+.badge.v-partial { background: var(--warn-soft); color: var(--warn); }
+.badge.v-failed { background: var(--err-soft); color: var(--err); }

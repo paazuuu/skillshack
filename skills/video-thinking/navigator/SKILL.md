@@ -7,7 +7,7 @@ description: "案件の現状を診断し、次の一手（パイプラインの
 
 ## 手順
 
-1. **現在地を読む**: `projects/<id>/project.json`（各段階と道具の状態）、`FRAME.md`、`THESIS.md`、`blueprints/`、`stages/*/history.json`（ユーザーの決定）、`.scratch/`、`GLOSSARY.md`。存在しないものは飛ばす。
+1. **現在地を読む**: `projects/<id>/project.json`（各段階と道具の状態）、`outcomes.json`（実行記録）、`LEARNING.md`、`reviews/`、`FRAME.md`、`THESIS.md`、`blueprints/`、`stages/*/history.json`（ユーザーの決定）、`.scratch/`、`GLOSSARY.md`。存在しないものは飛ばす。
 
 2. **地図を読む**: 二つの流れを重ねて見る。
    - 本システムの流れ: `skills/video-thinking/video-thesis/SKILL.md`（解析 → スキル化 → 目的 → 使い方 → 論考 → 設計図）
@@ -42,6 +42,10 @@ description: "案件の現状を診断し、次の一手（パイプラインの
 | 決める前に動くもので確かめたい | `prototype` |
 | 人間しかできない手順（アカウント作成、現場作業）が計画にある | `wizard` |
 | 別のセッション・別の人に続きを渡す | `handoff` |
+| 論考・設計図が完了したのに審査がない、または審査が `revise` | `review`、指摘があれば論考・設計図の改訂 |
+| 論考完了後なのに `outcomes.json`（実行記録）がない | 最初の一歩を実行し、「実行・検証」に結果を記録するよう促す |
+| 実行記録があるが、最新の記録より新しい `LEARNING.md` がない | `learn`（検証してレンズに還元） |
+| 撤退基準に当たる記録がある | 方針変更: `grilling` で FRAME と中心命題を詰め直す |
 | 一通り終わった／何度も詰まった | `retro`（システム自体の改善） |
 | 設計図まで完了し、問題なし | 成果物の最初の一歩を実行し、結果を案件に記録するよう促す |
 

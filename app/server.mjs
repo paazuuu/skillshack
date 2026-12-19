@@ -6,13 +6,13 @@ import { ROOT, PUBLIC, LENSES, within } from "./lib/paths.mjs";
 import { STAGES } from "./lib/stages.mjs";
 import {
   listProjects, createProject, getProject, updateProject, listFiles, readProjectFile,
-  saveUpload, stageDir, readJSON, projectDir,
+  saveUpload, stageDir, readJSON, projectDir, listOutcomes, addOutcome, deleteOutcome, VERDICTS,
 } from "./lib/projects.mjs";
-import { events, status, startFresh, enqueue, cancel, answer, readLog, startTool, logLine } from "./lib/runner.mjs";
+import { events, status, startFresh, enqueue, cancel, answer, readLog, startTool, logLine, recover, shutdown } from "./lib/runner.mjs";
 import { TOOLS } from "./lib/tools.mjs";
 import { saveMediaUpload, startDownload, cancelDownload, mediaFor, mediaInfo, removeRow } from "./lib/media.mjs";
 import { createReadStream } from "node:fs";
-import { getSettings, saveSettings, checkLogin, checkEnv, BROWSERS, WHISPER_MODELS } from "./lib/settings.mjs";
+import { getSettings, saveSettings, checkLogin, checkEnv, BROWSERS, WHISPER_MODELS, MODELS, MODEL_UNITS, MODEL_PRESET } from "./lib/settings.mjs";
 
 const PORT = Number(process.env.PORT || 4321);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -56,7 +56,13 @@ function projectView(id) {
   const upDir = join(projectDir(id), "uploads");
   const uploads = existsSync(upDir) ? readdirSync(upDir).map((f) => Number(f.split(".")[0])).filter((n) => !Number.isNaN(n)) : [];
   const media = Object.fromEntries(p.urls.map((_, i) => [i, mediaInfo(id, i)]));
-  return { ...p, stages, tools, files: listFiles(id), uploads, media };
+  const cost = [...Object.values(p.stages), ...Object.values(p.tools || {})].reduce((s, u) => s + (u?.cost || 0), 0);
+  return { ...p, stages, tools, files: listFiles(id), uploads, media, outcomes: listOutcomes(id), reviews: p.reviews || {}, cost };
+}
+
+function costSummary() {
+  const projects = listProjects().map((p) => ({ id: p.id, title: p.title, cost: p.costTotal || 0 })).filter((p) => p.cost > 0);
+  return { total: projects.reduce((s, p) => s + p.cost, 0), projects };
 }
 
 function lensList() {
@@ -66,7 +72,9 @@ function lensList() {
     .map((e) => {
       const md = readFileSync(join(LENSES, e.name, "SKILL.md"), "utf8");
       const desc = md.match(/^description:\s*"?(.*?)"?\s*$/m)?.[1] || "";
-      return { name: e.name, description: desc, files: readdirSync(join(LENSES, e.name)).filter((f) => f.endsWith(".md")) };
+      const ev = existsSync(join(LENSES, e.name, "EVIDENCE.md")) ? readFileSync(join(LENSES, e.name, "EVIDENCE.md"), "utf8") : "";
+      const evidence = { ok: (ev.match(/^- ✔/gm) || []).length, mixed: (ev.match(/^- △/gm) || []).length, ng: (ev.match(/^- ✖/gm) || []).length };
+      return { name: e.name, description: desc, evidence, files: readdirSync(join(LENSES, e.name)).filter((f) => f.endsWith(".md")) };
     });
 }
 
@@ -76,7 +84,19 @@ const routes = [
     const b = await body(req);
     return startTool(id, String(b.tool || ""), b.input || {});
   }],
-  ["GET", /^\/api\/settings$/, () => ({ settings: getSettings(), browsers: BROWSERS, models: WHISPER_MODELS })],
+  ["GET", /^\/api\/settings$/, () => ({ settings: getSettings(), browsers: BROWSERS, models: WHISPER_MODELS,
+    claudeModels: MODELS, modelUnits: MODEL_UNITS, modelPreset: MODEL_PRESET, costs: costSummary() })],
+  ["GET", /^\/api\/projects\/([\w-]+)\/outcomes$/, (_, [id]) => ({ outcomes: listOutcomes(id), verdicts: VERDICTS })],
+  ["POST", /^\/api\/projects\/([\w-]+)\/outcomes$/, async (req, [id]) => {
+    const o = addOutcome(id, await body(req));
+    events.emit("event", { projectId: id, type: "project" });
+    return o;
+  }],
+  ["DELETE", /^\/api\/projects\/([\w-]+)\/outcomes\/(o-\d+)$/, (_, [id, oid]) => {
+    deleteOutcome(id, oid);
+    events.emit("event", { projectId: id, type: "project" });
+    return { ok: true };
+  }],
   ["PUT", /^\/api\/settings$/, async (req) => saveSettings(await body(req))],
   ["GET", /^\/api\/env$/, () => checkEnv()],
   ["POST", /^\/api\/settings\/check-login$/, () => checkLogin()],
@@ -150,7 +170,16 @@ const server = createServer(async (req, res) => {
   }
 });
 
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => {
+    shutdown();
+    process.exit(0);
+  });
+}
+
 server.listen(PORT, HOST, () => {
+  const r = recover();
+  if (r.jobs || r.downloads) console.log(`再起動前の状態を復元: 実行 ${r.jobs} 件を再開、ダウンロード ${r.downloads} 件を中断扱い`);
   const s = status();
   console.log(`skillshack UI: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}  (engine: ${s.engine}, parallel: ${s.maxParallel})`);
 });

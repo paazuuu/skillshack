@@ -4,7 +4,9 @@ import { spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { projectDir, getProject, saveProject } from "./projects.mjs";
+import { projectDir, getProject, saveProject, listProjects } from "./projects.mjs";
+
+const listProjectIds = () => listProjects().map((p) => p.id);
 import { getSettings, ytdlpCommand } from "./settings.mjs";
 
 export const MEDIA_EXT = ["mp4", "mkv", "webm", "flv", "mov", "m4a", "mp3", "wav", "aac", "ogg", "opus", "flac", "m4s"];
@@ -138,4 +140,20 @@ export function removeRow(id, index) {
       if (n > index && existsSync(join(dir, f))) renameSync(join(dir, f), join(dir, `${n - 1}${f.slice(String(n).length)}`));
     }
   }
+}
+
+/** After a restart no yt-dlp is running: mark half-finished downloads as interrupted. */
+export function recoverDownloads() {
+  let n = 0;
+  for (const id of listProjectIds()) {
+    const p = getProject(id);
+    for (const [index, m] of Object.entries(p.media || {})) {
+      if (m?.status !== "downloading" || mediaFor(id, index)) continue;
+      const dir = mediaDir(id);
+      if (existsSync(dir)) for (const f of readdirSync(dir)) if (f.startsWith(`${index}.`) && /\.(part|ytdl)$|\.f\d+\./.test(f)) rmSync(join(dir, f), { force: true });
+      setMedia(id, Number(index), { status: "error", error: "サーバーの再起動で中断しました。もう一度ダウンロードしてください。" });
+      n++;
+    }
+  }
+  return n;
 }

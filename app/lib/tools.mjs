@@ -5,6 +5,13 @@ export const TOOLS = [
   { key: "navigator", skill: "navigator", group: "ナビ", label: "次の一手", fields: [],
     desc: "案件の現状を診断し、次にやるべき段階・スキルを理由付きで推奨する" },
 
+  { key: "review", skill: "review", group: "審査・検証", label: "独立審査", fields: ["target"], own: true, fresh: true,
+    desc: "書き手と別の Claude（新しい文脈）が、論考・設計図を追跡可能性・動画からの差分・論証・実現可能性・検証可能性で採点し、指摘を出す",
+    out: "reviews/<対象>-<日時>.md" },
+  { key: "learn", skill: "learn", group: "審査・検証", label: "検証してレンズに還元", fields: [], own: true,
+    desc: "実行記録を論考の命題と突き合わせて判定し、レンズに実績（EVIDENCE.md）と「使ってはいけない場面」を戻す",
+    out: "LEARNING.md, skills/lenses/*/EVIDENCE.md" },
+
   { key: "grilling", skill: "grilling", group: "質問で詰める", label: "徹底質問（grilling）", fields: ["target", "topic"],
     desc: "計画・論考・設計図を設計ツリーで質問し、合意に至るまで詰める。推奨付きの質問がラウンドごとに届く",
     out: "grills/<slug>.md" },
@@ -42,6 +49,16 @@ export const TOOLS = [
 export const toolOf = (k) => TOOLS.find((t) => t.key === k);
 
 const SPECIAL = {
+  review: (dir, p, input) => [
+    `審査対象: \`${dir}/${input.target || "THESIS.md"}\`。採点は \`${dir}/reviews/\` に、REVIEW-FORMAT.md どおり書き、\`result.json\` の \`review\` に機械可読で入れる（\`target\` は案件フォルダからの相対パス）。`,
+    `**独立性のため、\`${dir}/stages/\`（書き手のプロンプト・ログ・質疑）は読まない。** 読むのは対象・FRAME.md・digests・レンズ・outcomes.json（あれば）だけ。`,
+    "質問は不要。終わったら done。",
+  ].join("\n"),
+  learn: (dir, p) => [
+    `実行記録: \`${dir}/outcomes.json\`（読みやすい写し: OUTCOMES.md）。この案件のレンズ: ${(p.lenses || []).map((l) => `\`skills/lenses/${l}/\``).join(", ") || "（なし）"}`,
+    `出力: \`${dir}/LEARNING.md\`（上に追記）、各レンズの \`EVIDENCE.md\`（追記のみ）、\`result.json\` の \`recommendations\`（navigator と同じ形式、最大 3）。`,
+    "レンズの SKILL.md・EXTENSIONS.md の変更案は confirm で示し、承認されたもの（history.json で accept: true）だけを適用する。",
+  ].join("\n"),
   navigator: (dir) => `出力: \`${dir}/NAVI.md\` と、\`result.json\` の \`recommendations\`（navigator スキルの形式）。質問は不要。`,
   "grill-with-docs": (dir) => `用語は \`${dir}/GLOSSARY.md\`、決定は \`${dir}/docs/adr/NNNN-<slug>.md\` に記録する（docs/agents/domain.md）。終わったら合意内容の要約を \`${dir}/grills/<slug>.md\` に書く。`,
   grilling: (dir) => `フロンティアが空になったら（共有理解に達したら）、合意内容・決定・残った疑問を \`${dir}/grills/<slug>.md\` にまとめて done。`,
@@ -68,8 +85,8 @@ export function buildToolPrompt(p, run) {
   const dir = `projects/${p.id}`;
   const sdir = `${dir}/stages/${run.key}`;
   const input = run.input || {};
-  const skillPath = t.skill === "navigator"
-    ? "skills/video-thinking/navigator/SKILL.md"
+  const skillPath = t.skill === "navigator" || t.own
+    ? `skills/video-thinking/${t.skill}/SKILL.md`
     : `vendor/mattpocock-skills/skills/*/${t.skill}/SKILL.md`;
   const arg = [input.topic, input.target ? `（対象: ${dir}/${input.target}）` : ""].filter(Boolean).join(" ");
   return `/${t.skill} ${arg}
@@ -81,7 +98,7 @@ export function buildToolPrompt(p, run) {
 - 上のスラッシュコマンドが展開されていなければ、\`${skillPath}\` を読んでその手順に従う。
 - 案件: 「${p.title}」 フォルダ \`${dir}/\`（状態は \`${dir}/project.json\`、目的は purpose）
 - 主な成果物: FRAME.md / USAGE.md / THESIS.md / blueprints/ / digests/*/digest.md（あれば）
-${input.target ? `- 対象ファイル: \`${dir}/${input.target}\`\n` : ""}${input.topic ? `- ユーザーの依頼: ${input.topic}\n` : ""}- ${SPECIAL[t.key]?.(dir) || ""}
+${input.target ? `- 対象ファイル: \`${dir}/${input.target}\`\n` : ""}${input.topic ? `- ユーザーの依頼: ${input.topic}\n` : ""}- ${SPECIAL[t.key]?.(dir, p, input) || ""}
 
 ## ユーザーとのやり取り
 

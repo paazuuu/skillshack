@@ -59,7 +59,9 @@ export function buildPrompt(p, stage, extra = {}) {
   switch (stage) {
     case "digest": {
       const list = (extra.transcripts || [])
-        .map((t) => `- ${t.url} → \`${t.folder}/transcript.md\`${t.ok ? "" : "（取得失敗: " + t.error + "）"}`)
+        .map((t) => `- ${t.url || "（ファイル）"} → \`${t.folder}/transcript.md\`${t.ok ? "" : "（取得失敗: " + t.error + "）"}` +
+          (t.cachedDigest ? "\n  - **他の案件で確定済みの digest.md があります**（キャッシュ）。作り直さず、この案件の目的に照らして足りない観点があれば追記するだけにする。" : "") +
+          (t.parts?.length ? `\n  - **長い動画（${t.parts.length} 分割）**: transcript.md を一度に読まない。\`${t.parts.join("`, `")}\` を順に読み、各 part の観点メモ（タイムスタンプ付き）を \`${t.folder}/notes.md\` に追記してから、notes.md をもとに digest.md を書く（map → reduce）。` : ""))
         .join("\n");
       return `\`bili-digest\` スキルの手順 2〜4 を実行する（手順 1 の取得は UI 側で済ませた）。
 
@@ -103,6 +105,7 @@ ${footer}`;
 関門は不要（UI で閲覧・再生成できる）。done で終了してよい。
 ${footer}`;
     case "thesis":
+      if (extra.revise) return revisePrompt(p, "THESIS.md", extra.revise, footer);
       return `\`thesis\` スキルを実行する。
 
 入力: \`${dir}/FRAME.md\`、\`${dir}/USAGE.md\`、レンズ ${(p.lenses || []).join(", ")}、\`${dir}/digests/\`
@@ -111,6 +114,7 @@ ${footer}`;
 自己点検を通したら、中心命題・動画からの差分・最初の一歩を \`confirm\` で示す。
 ${footer}`;
     case "blueprint":
+      if (extra.revise) return revisePrompt(p, extra.revise.target, extra.revise, footer);
       return `\`blueprint\` スキルを実行する。
 
 設計図の依頼: ${extra.request || "論考の提案を実行するための全体設計図"}
@@ -122,4 +126,30 @@ ${footer}`;
     default:
       throw new Error(`unknown stage ${stage}`);
   }
+}
+
+/** 改訂モード: apply a reviewer's findings to THESIS.md or one blueprint. */
+function revisePrompt(p, target, revise, footer) {
+  const dir = `projects/${p.id}`;
+  const skill = target.startsWith("blueprints/") ? "blueprint" : "thesis";
+  const picked = (revise.findings || []).map((f, i) => `${i + 1}. **${f.severity || ""}** ${f.section || ""}: ${f.issue} → ${f.fix}`).join("\n");
+  return `\`${skill}\` スキルの **改訂モード** で \`${dir}/${target}\` を直す（新しいファイルは作らない）。
+
+審査: \`${dir}/${revise.file}\`（独立した審査役の採点と指摘）
+ユーザーが反映を選んだ指摘:
+${picked || "（すべて）"}
+${revise.note ? `\nユーザーの補足: ${revise.note}\n` : ""}
+選ばれた指摘はすべて検討し、受け入れるものは本文と関連する成果物を直す。退けるものは理由を「限界と今後」（設計図なら末尾）に書く。
+末尾に「改訂履歴」（日付・反映した指摘・退けた指摘）を追記する。
+中心命題・全体構成が変わったときだけ、変更点を \`confirm\` で示す。それ以外は done で終了。
+${footer}`;
+}
+
+/** Prompt for a round that resumes the stage's own Claude session (the full instructions are already in it). */
+export function continuePrompt(p, stage, kind = "answer") {
+  const { sdir, footer } = common(p, stage);
+  const head = kind === "recover"
+    ? "前回の実行はサーバーの再起動で中断された。この会話で受けた指示について、書きかけの成果物・questions.json・result.json の状態を確認し、続きから完了させる。"
+    : `ユーザーが質問に回答した（\`${sdir}/history.json\` の最新ラウンド）。この会話で受けた指示の続きを行う。回答を反映し、必要なら次のラウンドの質問を出す。`;
+  return `${head}\n${footer}`;
 }

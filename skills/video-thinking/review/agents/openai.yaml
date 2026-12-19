@@ -1,0 +1,3 @@
+interface:
+  display_name: "Review"
+  short_description: "論考・設計図を独立した審査役として採点"

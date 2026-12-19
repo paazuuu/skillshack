@@ -1,6 +1,6 @@
 // 設定画面: Bilibili ログイン（ブラウザ Cookie）、音声文字起こし、実行環境の確認。
 export async function renderSettings({ view, $, esc, api, toast }) {
-  const [{ settings: s, browsers, models }, env] = await Promise.all([api("/api/settings"), api("/api/env")]);
+  const [{ settings: s, browsers, models, claudeModels, modelUnits, modelPreset, costs }, env] = await Promise.all([api("/api/settings"), api("/api/env")]);
   const check = (value, label, fix) => `<li class="${value ? "ok" : "ng"}"><span>${value ? "✔" : "✖"}</span><b>${label}</b>
     <span class="meta">${value ? esc(value) : ""}</span>${!value && fix ? `<div class="meta">→ <code>${esc(fix)}</code></div>` : ""}</li>`;
 
@@ -25,6 +25,23 @@ export async function renderSettings({ view, $, esc, api, toast }) {
         <div><label class="field">文字起こしモデル（大きいほど正確・遅い）</label>
           <select name="whisperModel">${models.map((m) => `<option ${m === s.whisperModel ? "selected" : ""}>${m}</option>`).join("")}</select></div>
         <p class="meta" style="margin:0">ダウンロードした音声は文字起こし後に削除されます。取得した内容は自分の解析のためだけに使い、再配布しないでください。</p>
+        <div class="row"><button class="btn primary">保存</button></div>
+      </form>
+
+      <form class="panel stack" id="claude">
+        <h2>Claude の使い方と費用</h2>
+        <p class="sub" style="margin:0">これまでの費用: <b>$${costs.total.toFixed(2)}</b>${costs.projects.length ? `（${costs.projects.map((p) => `${esc(p.title)} $${p.cost.toFixed(2)}`).join(" · ")}）` : ""}</p>
+        <div><label class="field">段階ごとのモデル（考える段階は強いモデル、整える段階は軽いモデルにすると費用が下がります）</label>
+          <table class="models">${modelUnits.map((u) => `<tr><td>${UNIT_LABEL[u] || u}</td><td><select name="m-${u}">${claudeModels.map((m) => `<option value="${m}" ${(s.models[u] || "") === m ? "selected" : ""}>${m || "既定（CLI の設定）"}</option>`).join("")}</select></td></tr>`).join("")}</table>
+          <button type="button" class="btn" id="preset" style="margin-top:8px">推奨の組み合わせにする</button></div>
+        <div><label class="field">会話の継続（同じ文脈を読み直さないので安く・速くなります）</label>
+          <div class="opts">
+            <label><input type="radio" name="sessionMode" value="project" ${s.sessionMode === "project" ? "checked" : ""}> 案件ごとに 1 つの会話を続ける（推奨。<input type="number" name="maxChain" min="1" max="20" value="${s.maxChain}" style="width:56px"> 段階ごとに新しい会話へ）</label>
+            <label><input type="radio" name="sessionMode" value="stage" ${s.sessionMode === "stage" ? "checked" : ""}> 段階の中の質疑だけ続ける</label>
+            <label><input type="radio" name="sessionMode" value="off" ${s.sessionMode === "off" ? "checked" : ""}> 毎回新しい会話（最も高い）</label>
+          </div></div>
+        <label class="row"><input type="checkbox" name="autoReview" ${s.autoReview ? "checked" : ""}> 論考・設計図ができたら自動で独立審査にかける（審査は常に新しい会話・書き手の過程を読まない）</label>
+        <label class="row"><input type="checkbox" name="reuseCache" ${s.reuseCache ? "checked" : ""}> 同じ動画の字幕と確定済みダイジェストを、ほかの案件でも再利用する（<code>cache/videos/</code>）</label>
         <div class="row"><button class="btn primary">保存</button></div>
       </form>
 
@@ -64,6 +81,22 @@ export async function renderSettings({ view, $, esc, api, toast }) {
     await save({ asr: af.asr.checked, whisperModel: af.whisperModel.value });
     toast("文字起こし設定を保存しました");
   };
+  const cf = $("#claude");
+  $("#preset").onclick = () => {
+    for (const [u, m] of Object.entries(modelPreset)) cf[`m-${u}`].value = m;
+    toast("推奨の組み合わせにしました（保存で確定）");
+  };
+  cf.onsubmit = async (e) => {
+    e.preventDefault();
+    await save({
+      models: Object.fromEntries(modelUnits.map((u) => [u, cf[`m-${u}`].value])),
+      sessionMode: cf.sessionMode.value,
+      maxChain: Number(cf.maxChain.value) || 4,
+      autoReview: cf.autoReview.checked,
+      reuseCache: cf.reuseCache.checked,
+    });
+    toast("Claude の設定を保存しました");
+  };
   const pf = $("#py");
   pf.onsubmit = async (e) => {
     e.preventDefault();
@@ -72,3 +105,5 @@ export async function renderSettings({ view, $, esc, api, toast }) {
     renderSettings({ view, $, esc, api, toast });
   };
 }
+
+const UNIT_LABEL = { digest: "解析", lens: "スキル化", frame: "目的", usage: "使い方", thesis: "論考", blueprint: "設計図", review: "独立審査", learn: "検証・還元", tools: "その他の道具" };

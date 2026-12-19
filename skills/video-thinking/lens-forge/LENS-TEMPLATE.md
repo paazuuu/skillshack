@@ -37,6 +37,10 @@ description: "<核心命題を一文>。Use when <このレンズが効く問題
 - V1 「<観点名>」 [mm:ss]
 - V2 ...
 
+## 実績
+
+<!-- learn が EVIDENCE.md に、実際に使った結果（✔ 支持 / △ 未確定 / ✖ 反証）を蓄積する。使う前に目を通す。 -->
+
 ## 発展
 
 <!-- lens-extend が EXTENSIONS.md を書いたら一行で指す。 -->
