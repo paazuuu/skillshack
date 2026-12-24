@@ -1,0 +1,27 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { decide, pickTheme, MAX_ROUNDS } from "../lib/autopilot.mjs";
+
+const confirm = { id: "c", kind: "confirm", title: "確認" };
+
+test("recommendations are taken and recorded", () => {
+  const d = decide("frame", [confirm, { id: "d", kind: "decision", title: "形", recommendation: "企画書", options: ["企画書", "メモ"] }, { id: "t", kind: "text", title: "期限", recommendation: " 1 か月 " }]);
+  assert.deepEqual(d.answers, { c: { accept: true }, d: { value: "企画書" }, t: { value: "1 か月" } });
+  assert.deepEqual(d.taken.map((t) => t.answer), ["承認", "企画書", "1 か月"]);
+});
+
+test("it stops for what only the user can give", () => {
+  assert.match(decide("digest", [{ id: "u", kind: "upload" }]).stop, /字幕/);
+  assert.match(decide("thesis", [{ id: "t", kind: "text", title: "売上" }]).stop, /売上/);
+  assert.match(decide("lens", [confirm], MAX_ROUNDS).stop, /続いた/);
+  assert.ok(decide("lens", []).stop);
+  assert.equal(decide("thesis", [confirm]).final, true);
+  assert.ok(decide("lens", [confirm]).answers);
+});
+
+test("the theme comes from the video's candidates, never over the user's own", () => {
+  const themes = [{ theme: "A", problem: "p", usage: "u", resultShape: ["x"] }, { theme: "B" }];
+  assert.equal(pickTheme({ theme: "自分の" }, themes), null);
+  assert.equal(pickTheme({ theme: "" }, []), null);
+  assert.deepEqual(pickTheme({ theme: "", problem: "私の問題", usage: "", resultShape: [] }, themes), { theme: "A", problem: "私の問題", usage: "u", resultShape: ["x"] });
+});

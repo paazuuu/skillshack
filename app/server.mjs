@@ -8,7 +8,7 @@ import { listThemes,
   listProjects, createProject, getProject, updateProject, listFiles, readProjectFile,
   saveUpload, stageDir, readJSON, projectDir, listOutcomes, addOutcome, deleteOutcome, VERDICTS,
 } from "./lib/projects.mjs";
-import { events, status, startFresh, enqueue, cancel, answer, readLog, startTool, logLine, recover, shutdown } from "./lib/runner.mjs";
+import { startAuto, stopAuto, events, status, startFresh, enqueue, cancel, answer, readLog, startTool, logLine, recover, shutdown } from "./lib/runner.mjs";
 import { TOOLS } from "./lib/tools.mjs";
 import { saveMediaUpload, startDownload, cancelDownload, mediaFor, mediaInfo, removeRow } from "./lib/media.mjs";
 import { createReadStream } from "node:fs";
@@ -135,6 +135,7 @@ const routes = [
   ["GET", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/log$/, (_, [id, st]) => readLog(id, st)],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/run$/, async (req, [id, st]) => (startFresh(id, st, await body(req)), { ok: true })],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/continue$/, async (req, [id, st]) => (enqueue(id, st, await body(req)), { ok: true })],
+  ["POST", /^\/api\/projects\/([\w-]+)\/auto$/, async (req, [id]) => ((await body(req)).on === false ? stopAuto(id) : startAuto(id), projectView(id))],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/answers$/, async (req, [id, st]) => answer(id, st, (await body(req)).answers || {})],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/cancel$/, (_, [id, st]) => (cancel(id, st), { ok: true })],
   ["POST", /^\/api\/projects\/([\w-]+)\/media\/(\d+)\/download$/, async (req, [id, i]) => {

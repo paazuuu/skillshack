@@ -14,8 +14,9 @@ import { buildPrompt, continuePrompt, stageOf } from "./stages.mjs";
 import { buildToolPrompt, toolOf } from "./tools.mjs";
 import {
   getProject, saveProject, setStage, markDownstreamStale, projectDir, stageDir,
-  uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects,
+  uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects, listThemes,
 } from "./projects.mjs";
+import { AUTO_STAGES, decide, pickTheme } from "./autopilot.mjs";
 import { mockRun } from "./mock.mjs";
 import { fetchOptions, getSettings, modelFor, toolsReady } from "./settings.mjs";
 import { mediaFor, recoverDownloads, deleteMediaFiles } from "./media.mjs";
@@ -125,6 +126,7 @@ export function startTool(projectId, tool, input = {}) {
 }
 
 export function cancel(projectId, stage) {
+  if (getProject(projectId).auto?.on) setAuto(projectId, { on: false, waiting: null, ended: "中止しました" });
   const i = queue.findIndex((j) => j.projectId === projectId && j.stage === stage);
   if (i >= 0) queue.splice(i, 1);
   const r = running.get(projectId);
@@ -157,10 +159,79 @@ export function answer(projectId, stage, answers) {
     setStage(projectId, stage, { status: "done", summary: result.summary || "承認しました" });
     afterDone(projectId, stage, result);
     emit(projectId, "project");
+    advance(projectId);
     return { rerun: false };
   }
   enqueue(projectId, stage, readJSON(join(dir, "extra.json"), {}));
   return { rerun: true };
+}
+
+// ------------------------------------------------------------ おまかせ --
+
+function setAuto(projectId, fields) {
+  const p = getProject(projectId);
+  p.auto = { ...p.auto, ...fields };
+  saveProject(p);
+  emit(projectId, "project");
+}
+
+/** Run by itself to the thesis, taking each recommendation (resuming keeps the list of decisions). */
+export function startAuto(projectId) {
+  const p = getProject(projectId);
+  if (AUTO_STAGES.every((k) => p.stages[k].status === "done")) throw Object.assign(new Error("論考まで完了しています"), { status: 409 });
+  setAuto(projectId, { on: true, waiting: null, ended: null, finished: false, costStart: p.costTotal || 0, decisions: p.auto?.decisions || [] });
+  advance(projectId);
+}
+
+export function stopAuto(projectId) {
+  setAuto(projectId, { on: false, waiting: null, ended: "手動に切り替えました" });
+}
+
+function takeDecisions(projectId, taken) {
+  const at = new Date().toISOString();
+  setAuto(projectId, { decisions: [...(getProject(projectId).auto.decisions || []), ...taken.map((t) => ({ ...t, at }))] });
+  for (const t of taken) log(projectId, t.stage, `🤖 おまかせ: ${t.title} → ${t.answer.replace(/\s+/g, " ").slice(0, 120)}`);
+}
+
+/** Take the next automatic step, if any. Called whenever a project's run ends or a question is answered. */
+function advance(projectId) {
+  const p = getProject(projectId);
+  if (!p.auto?.on || running.has(projectId) || queue.some((j) => j.projectId === projectId)) return;
+  const wait = (stage, reason) => setAuto(projectId, { waiting: { stage, reason } });
+  const stage = AUTO_STAGES.find((k) => p.stages[k].status !== "done");
+  if (!stage) return setAuto(projectId, { on: false, waiting: null, finished: true, ended: "論考まで完了しました" });
+  try {
+    const st = p.stages[stage];
+    if (st.status === "error") return wait(stage, st.error || "エラーで止まりました");
+    const dir = stageDir(projectId, stage);
+    let d = null;
+    if (st.status === "needs-input") {
+      d = decide(stage, readJSON(join(dir, "questions.json"), {})?.questions, readJSON(join(dir, "history.json"), []).length);
+      if (d.final) return setAuto(projectId, { on: false, waiting: null, finished: true, ended: "論考ができました。内容を確認してください" });
+      if (d.stop) return wait(stage, d.stop);
+    }
+    const spent = (p.costTotal || 0) - (p.auto.costStart || 0);
+    const limit = getSettings().autoBudget;
+    if (spent >= limit) return setAuto(projectId, { on: false, waiting: null, ended: `費用が上限（$${limit}）に達したため止めました` });
+    if (p.auto.waiting) setAuto(projectId, { waiting: null });
+    if (d) {
+      takeDecisions(projectId, d.taken);
+      answer(projectId, stage, d.answers);
+      return;
+    }
+    const purpose = stage === "frame" && pickTheme(p.purpose, listThemes(projectId));
+    if (purpose) {
+      const q = getProject(projectId);
+      q.purpose = purpose; // before the start: the prompt is built from it
+      saveProject(q);
+    }
+    startFresh(projectId, stage);
+    if (purpose) {
+      takeDecisions(projectId, [{ stage, title: "テーマ（この動画の候補の先頭）", answer: purpose.theme }]);
+    }
+  } catch (e) {
+    wait(stage, e.message);
+  }
 }
 
 /**
@@ -194,6 +265,7 @@ export function recover() {
   }
   const downloads = recoverDownloads();
   pump();
+  for (const p of listProjects()) if (p.auto?.on) advance(p.id);
   return { jobs: jobs.length, downloads };
 }
 
@@ -216,6 +288,7 @@ function pump() {
       .finally(() => {
         running.delete(job.projectId);
         emit(job.projectId, "project");
+        advance(job.projectId);
         pump();
       });
   }

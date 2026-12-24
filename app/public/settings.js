@@ -53,6 +53,7 @@ export async function renderSettings({ view, $, esc, api, toast }) {
             <label><input type="radio" name="sessionMode" value="stage" ${s.sessionMode === "stage" ? "checked" : ""}> 段階の中の質疑だけ続ける</label>
             <label><input type="radio" name="sessionMode" value="off" ${s.sessionMode === "off" ? "checked" : ""}> 毎回新しい会話（最も高い）</label>
           </div></div>
+        <div><label class="field">おまかせモードの費用の上限（USD。概算で、超えたら次の実行の前に止まります）</label><input type="text" inputmode="decimal" name="autoBudget" value="${esc(s.autoBudget)}"></div>
         <label class="row"><input type="checkbox" name="autoReview" ${s.autoReview ? "checked" : ""}> 論考・設計図ができたら自動で独立審査にかける（審査は常に新しい会話・書き手の過程を読まない）</label>
         <label class="row"><input type="checkbox" name="reuseCache" ${s.reuseCache ? "checked" : ""}> 同じ動画の字幕と確定済みダイジェストを、ほかの案件でも再利用する（<code>cache/videos/</code>）</label>
         <div class="row"><button class="btn primary">保存</button></div>
@@ -154,6 +155,7 @@ export async function renderSettings({ view, $, esc, api, toast }) {
       models: Object.fromEntries(modelUnits.map((u) => [u, cf[`m-${u}`].value])),
       sessionMode: cf.sessionMode.value,
       maxChain: Number(cf.maxChain.value) || 4,
+      autoBudget: Number(cf.autoBudget.value) || s.autoBudget,
       autoReview: cf.autoReview.checked,
       reuseCache: cf.reuseCache.checked,
     });

@@ -28,6 +28,16 @@ export function downstream(key) {
   return [...out];
 }
 
+/** おまかせモード: nobody checks the recommendations before they are used, so they must be safe to take. */
+function autoNote(p) {
+  return p.auto?.on ? ["",
+    "## おまかせモード",
+    "質問は人が見ずに `recommendation` のまま採用される。そのため:",
+    "- 質問は本当に必要なものだけにし、すべてに採用してよい `recommendation` を付ける。",
+    "- ユーザー本人にしか分からない事実（数値・経歴・予算など）を推奨として作らない。一般的で控えめな前提を置き、「仮定」と明記して成果物の「仮定したこと」や「限界と今後」に残す。前提すら置けないときだけ `recommendation` を空にする（そこで止まってユーザーに聞く）。",
+  ] : [];
+}
+
 function common(p, stage) {
   const dir = `projects/${p.id}`;
   const sdir = `${dir}/stages/${stage}`;
@@ -42,6 +52,7 @@ function common(p, stage) {
       `- 質問を出すとき: \`${sdir}/questions.json\``,
       `- 終了時に必ず: \`${sdir}/result.json\``,
       "- 形式とルールはシステムプロンプトのヘッドレス実行プロトコルに従う。",
+      ...autoNote(p),
     ].join("\n"),
   };
 }

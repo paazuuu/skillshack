@@ -94,8 +94,10 @@ async function renderHome() {
       <div><label class="field">案件名</label><input type="text" name="title" placeholder="例: 現場の確認待ちを減らす"></div>
       <div class="row">
         <button class="btn primary" name="go" value="run">作成して解析を開始</button>
-        <button class="btn" name="go" value="create">作成のみ</button>
+        <button class="btn" name="go" value="auto">おまかせで論考まで</button>
+        <button class="btn ghost" name="go" value="create">作成のみ</button>
       </div>
+      <p class="meta" style="margin:0"><b>おまかせ</b>: 確認の質問に推奨どおり答えながら、論考まで自動で進みます。テーマは動画に合わせて選び、最後にまとめて確認します。</p>
     </form>
   </section>
   <section>
@@ -112,7 +114,8 @@ async function renderHome() {
     try {
       const p = await api("/api/projects", { method: "POST", body: { title, urls } });
       if (go === "run") await api(`/api/projects/${p.id}/stages/digest/run`, { method: "POST", body: {} });
-      location.hash = `#/p/${p.id}/${go === "run" ? "digest" : "input"}`;
+      if (go === "auto") await api(`/api/projects/${p.id}/auto`, { method: "POST", body: { on: true } });
+      location.hash = `#/p/${p.id}/${go === "create" ? "input" : "digest"}`;
     } catch (err) {
       toast(err.message);
     }
@@ -128,7 +131,7 @@ function card(p) {
     <div class="meta">${p.urls.length} 本の動画 · 更新 ${fmtDate(p.updatedAt)}${p.costTotal ? ` · ${usd(p.costTotal)}` : ""}${p.outcomeCount ? ` · 実行記録 ${p.outcomeCount}` : ""}</div>
     <div class="dots">${st.map((s) => `<span class="dot ${s}"></span>`).join("")}</div>
     <div class="row" style="justify-content:space-between">
-      <span class="meta">${current ? `次: ${current.label}` : "すべて完了"}</span>
+      <span class="meta">${p.auto?.on ? (p.auto.waiting ? "おまかせ（対応待ち） · " : "おまかせ中 · ") : ""}${current ? `次: ${current.label}` : "すべて完了"}</span>
       ${p.reviews?.["THESIS.md"] ? verdictBadge(p.reviews["THESIS.md"]) : ""}${active ? badge(active) : ""}
     </div>
   </a>`;
@@ -215,7 +218,7 @@ const toolRuns = (p) => Object.values(p.tools || {}).sort((a, b) => (b.createdAt
 
 function signature(p) {
   return [...STAGES.map((s) => p.stages[s.key]), ...toolRuns(p)].map((s) => `${s.status}:${!!s.questions}:${s.updatedAt || ""}`).join("|") + p.files.length
-    + JSON.stringify(p.media || {}) + (p.uploads || []).join(",") + p.urls.length + (p.outcomes || []).length + JSON.stringify(p.reviews || {});
+    + JSON.stringify(p.media || {}) + (p.uploads || []).join(",") + p.urls.length + (p.outcomes || []).length + JSON.stringify(p.reviews || {}) + JSON.stringify(p.auto || {});
 }
 
 async function renderProject(id, stepKey) {
@@ -249,6 +252,7 @@ async function renderProject(id, stepKey) {
         <div class="s">${st ? badge(st) : stepInfo(p, s.key)}</div>
       </a>`;
     }).join("")}</nav>
+    ${autoBanner(p, step.key)}
     <div class="${isStage ? "layout" : ""}">
       <section id="main" class="stack"></section>
       ${isStage ? `<aside class="side panel"><h3>実行ログ</h3><div class="log" id="log"></div></aside>` : ""}
@@ -258,6 +262,16 @@ async function renderProject(id, stepKey) {
     await api(`/api/projects/${p.id}`, { method: "PATCH", body: { title: e.target.value } });
     toast("案件名を保存しました");
   };
+
+  $("[data-auto]")?.addEventListener("click", async (e) => {
+    const on = e.currentTarget.dataset.auto === "on";
+    try {
+      if (step.key === "frame") await savePurpose(p);
+      await api(`/api/projects/${p.id}/auto`, { method: "POST", body: { on } });
+      state.dirty = false;
+      reload();
+    } catch (err) { toast(err.message); }
+  });
 
   const main = $("#main");
   if (step.key === "input") return inputView(main, p, { api, esc, toast, $, $$, reload });
@@ -270,6 +284,24 @@ async function renderProject(id, stepKey) {
   }
   await renderStage(main, p, step.key);
   await loadLog(p.id, step.key);
+}
+
+/** おまかせモード: start it, watch it, and afterwards see what it decided. */
+function autoBanner(p, here) {
+  const a = p.auto || {};
+  const label = (k) => STAGES.find((s) => s.key === k)?.label || k;
+  const link = (k, text) => (k && k !== here ? `<a class="btn" href="#/p/${p.id}/${k}">${text}</a>` : "");
+  const list = a.decisions?.length ? `<details class="autolog"><summary>自動で決めたこと（${a.decisions.length} 件）</summary>
+    <ul>${a.decisions.map((d) => `<li><b>${esc(label(d.stage))}</b>: ${esc(d.title)} → ${esc(d.answer)}</li>`).join("")}</ul>
+    <p class="meta" style="margin:0">違うものがあれば、その段階を「再実行」して直せます（後の段階も作り直しになります）。</p></details>` : "";
+  const box = (cls, body) => `<div class="panel autobar ${cls}"><div class="row">${body}</div>${list}</div>`;
+  const next = STAGES.find((s) => p.stages[s.key].status !== "done")?.key;
+  const busy = a.waiting && ["running", "queued"].includes(p.stages[a.waiting.stage]?.status); // being fixed right now
+  if (a.on && a.waiting && !busy) return box("wait", `<span class="grow"><b>おまかせ: あなたの対応待ちです（${esc(label(a.waiting.stage))}）</b><br>${esc(a.waiting.reason)}<br><span class="meta">対応すると、続きは自動で進みます。</span></span>${link(a.waiting.stage, "対応する")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
+  if (a.on) return box("on", `<span class="grow"><b>おまかせで進行中</b>（いま: ${esc(label(next))}）<br><span class="meta">推奨どおりに承認しながら論考まで進みます。このページを離れても続きます。</span></span>${link(next, "今の段階を見る")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
+  if (a.finished) return box("fin", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b></span>${link("thesis", "論考を見る")}`);
+  if (p.stages.thesis.status === "done" || p.stages.thesis.status === "needs-input" || !(p.urls.length || p.uploads?.length)) return "";
+  return box("", `<span class="grow">${a.ended ? `<b>おまかせ: ${esc(a.ended)}</b><br>` : ""}<span class="meta">確認の質問に推奨どおり答えながら、論考まで自動で進めます。</span></span><button class="btn" data-auto="on">${a.ended ? "おまかせを再開" : "おまかせで論考まで進める"}</button>`);
 }
 
 function stepInfo(p, key) {

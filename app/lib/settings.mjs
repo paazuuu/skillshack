@@ -22,6 +22,7 @@ const DEFAULTS = {
   models: {},            // unit -> "" (CLI default) | haiku | sonnet | opus
   sessionMode: "project", // project: continue one Claude session per project / stage: only within a stage's rounds / off
   maxChain: 4,           // start a fresh session after this many stages in one chain
+  autoBudget: 10,        // おまかせモード stops once it has spent this much (USD, estimated)
   autoReview: false,     // review THESIS.md / new blueprints automatically when they are done
   reuseCache: true,      // reuse transcripts and digests of the same video across projects
 };
@@ -51,6 +52,7 @@ export function saveSettings(patch) {
   }
   if (["project", "stage", "off"].includes(patch.sessionMode)) s.sessionMode = patch.sessionMode;
   if (Number.isInteger(patch.maxChain) && patch.maxChain >= 1 && patch.maxChain <= 20) s.maxChain = patch.maxChain;
+  if (Number.isFinite(patch.autoBudget) && patch.autoBudget > 0 && patch.autoBudget <= 1000) s.autoBudget = patch.autoBudget;
   if (typeof patch.autoReview === "boolean") s.autoReview = patch.autoReview;
   if (typeof patch.reuseCache === "boolean") s.reuseCache = patch.reuseCache;
   if (typeof patch.deleteMedia === "boolean") s.deleteMedia = patch.deleteMedia;
