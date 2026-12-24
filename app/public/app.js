@@ -812,8 +812,22 @@ async function renderOutcomes(main, p) {
 async function renderFiles(main, p) {
   if (!p.files.length) return (main.innerHTML = `<div class="empty">まだ成果物はありません。</div>`);
   main.innerHTML = `<div class="panel"><div class="row"><h2 class="grow" style="margin:0">成果物</h2>
-    <button class="btn" id="obsidian" title="設定画面で指定した Vault の skillshack/ に書き出します">Obsidian に書き出す</button></div>
+    <button class="btn" id="obsidian" title="設定画面で指定した Vault の skillshack/ に書き出します">Obsidian に書き出す</button>
+    <button class="btn" id="notion" title="設定画面で接続した Notion のページに書き出します">Notion に書き出す</button></div>
     <p class="sub">案件フォルダ <code>projects/${esc(p.id)}/</code> のファイル。</p><div id="obsres"></div><div id="ft"></div></div>`;
+  $("#notion", main).onclick = async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    b.textContent = "Notion に書き出し中…";
+    try {
+      const r = await api(`/api/projects/${p.id}/export/notion`, { method: "POST" });
+      $("#obsres", main).innerHTML = `<div class="summary">Notion に書き出しました（新規 ${r.created}・更新 ${r.updated}・変更なし ${r.unchanged}）· <a href="${esc(r.url)}" target="_blank" rel="noopener">Notion で開く</a></div>`;
+    } catch (err) {
+      toast(err.message, err.message.includes("設定") ? () => (location.hash = "#/settings") : null);
+    }
+    b.disabled = false;
+    b.textContent = "Notion に書き出す";
+  };
   $("#obsidian", main).onclick = async () => {
     try {
       const r = await api(`/api/projects/${p.id}/export/obsidian`, { method: "POST" });

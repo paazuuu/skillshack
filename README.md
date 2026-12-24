@@ -32,7 +32,7 @@ npm start          # http://localhost:4321 を開く
 | 独立審査（論考・設計図の画面） | 別の Claude が 5 軸で採点し指摘を出す。指摘を選んで「反映して改訂」 |
 | LOOP 実行・検証 | やってみた結果を記録 →「検証してレンズに還元」 |
 | NAVI ナビ・道具 | 「次の一手」の推奨と、mattpocock スキル 13 種の実行・履歴 |
-| OUTPUT 成果物 | 案件フォルダの全ファイルを閲覧・ダウンロード。**Obsidian に書き出す** |
+| OUTPUT 成果物 | 案件フォルダの全ファイルを閲覧・ダウンロード。**Obsidian・Notion に書き出す** |
 | 動画（上部メニュー） | 解析したすべての動画のライブラリ。題名・投稿者・主題タグで検索、「この動画で新しい案件」 |
 
 - **時刻のリンク**: ダイジェスト・論考などの `[mm:ss]` は、元の動画のその場面（`?t=秒`）へのリンクになります。
@@ -119,6 +119,14 @@ npm start          # http://localhost:4321 を開く
 
 動画・音声ファイルは、この PC の Whisper で文字起こししてから解析します。モデルは「設定」の既定「自動」で、この PC の性能から選びます（Apple Silicon → MLX、NVIDIA GPU → VRAM に応じて large-v3-turbo / small、CPU → RAM に応じて small / base / tiny）。解析を確定すると、文字起こしに使った動画・音声ファイルは削除します（字幕は残る。「設定」で変更可）。
 
+## Notion に書き出す
+
+「設定」→「Notion に書き出す」の手順で、内部インテグレーションのトークンと書き出し先のページを登録し、案件の「成果物」画面で **Notion に書き出す** を押します。
+
+- 指定したページの下にデータベース「skillshack 案件」を作り、案件ごとに 1 行（テーマ・問題・動画・タグ・審査・実行記録）。行の中に、ダイジェスト・字幕・論考・設計図・スキルなどのページが入ります。時刻は元動画へのリンク、Mermaid 図は Notion でも図になります。
+- 書き出し直すと、行は更新、**中身が変わったページだけ作り直し**ます。古いページは Notion のゴミ箱に移るので、Notion 側で書き足した内容もそちらに残ります。書き足すときは別のページにするのが安全です。
+- トークンは `app/notion.local.json`（権限 600、Git には入らない）にだけ保存します。内容が Notion に送られるのは、ボタンを押したときだけです。
+
 ## Obsidian に書き出す
 
 「設定」で Vault のフォルダを指定し、案件の「成果物」画面で **Obsidian に書き出す** を押すと、`<Vault>/skillshack/` に次を書きます（それ以外の場所には書きません。書き出し直すと上書き）。
@@ -186,7 +194,7 @@ claude plugin install skillshack@skillshack
 
 ## 同梱: KIRVO-REPORTING/video-to-notes
 
-[video-to-notes](https://github.com/KIRVO-REPORTING/video-to-notes) を `vendor/video-to-notes/` に同梱し（MIT。`docs/` は除く）、字幕取得の部品として使っています（`skills/video-thinking/bili-digest/scripts/vtn_bridge.py`）: PC 性能に合わせた Whisper の選択、字幕トラックの選択、YouTube の JavaScript 実行環境。ほかに次の考え方を取り入れました: 動画ライブラリと主題タグ（`tags.json`）、時刻のリンク、Obsidian への書き出し、インストーラと診断、「URL だけでもすぐ始める」「字幕がないのにメタデータで代用しない」の規則、`evals.json`、処理後のメディア削除。Notion 連携は取り入れていません。
+[video-to-notes](https://github.com/KIRVO-REPORTING/video-to-notes) を `vendor/video-to-notes/` に同梱し（MIT。`docs/` は除く）、字幕取得の部品として使っています（`skills/video-thinking/bili-digest/scripts/vtn_bridge.py`）: PC 性能に合わせた Whisper の選択、字幕トラックの選択、YouTube の JavaScript 実行環境。ほかに次の考え方を取り入れました: 動画ライブラリと主題タグ（`tags.json`）、時刻のリンク、Obsidian への書き出し、インストーラと診断、「URL だけでもすぐ始める」「字幕がないのにメタデータで代用しない」の規則、`evals.json`、処理後のメディア削除。Notion への書き出しも、案件単位の形で作り直しています（`app/lib/notion.mjs`）。
 
 - 更新: `bash scripts/update-vendor.sh video-to-notes`
 

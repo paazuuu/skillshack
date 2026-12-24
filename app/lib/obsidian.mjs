@@ -15,7 +15,7 @@ const KIND = [
   [/^blueprints\//, "設計図"], [/^reviews\//, "審査"], [/^OUTCOMES\.md$/, "実行記録"], [/^LEARNING\.md$/, "検証"],
   [/^deliverable\//, "成果物"], [/^NAVI\.md$/, "ナビ"],
 ];
-const kindOf = (rel) => KIND.find(([re]) => re.test(rel))?.[1] || "資料";
+export const kindOf = (rel) => KIND.find(([re]) => re.test(rel))?.[1] || "資料";
 
 const safeName = (s) => String(s || "").replace(/[\\/:*?"<>|#^[\]]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 100) || "untitled";
 const tagOf = (t) => String(t).trim().replace(/\s+/g, "_").replace(/[#,]/g, "");
@@ -26,7 +26,7 @@ function frontmatter(data) {
   return `---\n${lines.map(([k, v]) => `${k}: ${yaml(v)}`).join("\n")}\n---\n\n`;
 }
 
-function stripFrontmatter(md) {
+export function stripFrontmatter(md) {
   const m = md.match(/^---\n([\s\S]*?)\n---\n/);
   return { body: m ? md.slice(m[0].length) : md, head: m ? m[1] : "" };
 }
@@ -90,18 +90,24 @@ export function exportProject(id, vault) {
   return { dir: base, notes: notes.length + lensNotes.length, hub, uri: `obsidian://open?path=${encodeURIComponent(hub)}` };
 }
 
+/** A lens as one document: SKILL.md, then EXTENSIONS, EVIDENCE and USAGE. Null when it does not exist. */
+export function lensMarkdown(name) {
+  const dir = join(LENSES, name);
+  if (!/^[\w-]+$/.test(name) || !existsSync(join(dir, "SKILL.md"))) return null;
+  const { body, head } = stripFrontmatter(readFileSync(join(dir, "SKILL.md"), "utf8"));
+  const extra = ["EXTENSIONS.md", "EVIDENCE.md", "USAGE.md"].filter((f) => existsSync(join(dir, f)))
+    .map((f) => `\n\n---\n\n<!-- ${f} -->\n${stripFrontmatter(readFileSync(join(dir, f), "utf8")).body}`).join("");
+  return { description: head.match(/^description:\s*"?(.*?)"?\s*$/m)?.[1] || "", markdown: body + extra };
+}
+
 /** Lenses go to <vault>/skillshack/レンズ/<name>.md: SKILL.md, then EXTENSIONS and EVIDENCE as sections. */
 export function exportLenses(vault, names) {
   const out = [];
   for (const name of names) {
-    const dir = join(LENSES, name);
-    if (!/^[\w-]+$/.test(name) || !existsSync(join(dir, "SKILL.md"))) continue;
-    const { body, head } = stripFrontmatter(readFileSync(join(dir, "SKILL.md"), "utf8"));
-    const desc = head.match(/^description:\s*"?(.*?)"?\s*$/m)?.[1] || "";
-    const extra = ["EXTENSIONS.md", "EVIDENCE.md", "USAGE.md"].filter((f) => existsSync(join(dir, f)))
-      .map((f) => `\n\n---\n\n<!-- ${f} -->\n${stripFrontmatter(readFileSync(join(dir, f), "utf8")).body}`).join("");
+    const lens = lensMarkdown(name);
+    if (!lens) continue;
     const path = inVault(vault, "レンズ", `${safeName(name)}.md`);
-    write(path, frontmatter({ skillshack: "レンズ", lens: name, description: desc, call: `/${name}`, tags: ["skillshack", "レンズ"] }) + body + extra);
+    write(path, frontmatter({ skillshack: "レンズ", lens: name, description: lens.description, call: `/${name}`, tags: ["skillshack", "レンズ"] }) + lens.markdown);
     out.push({ name, path });
   }
   return out;

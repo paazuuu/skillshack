@@ -7,3 +7,4 @@ app/settings.local.json
 cache/
 .venv/
 app/bili-cookies.txt
+app/notion.local.json

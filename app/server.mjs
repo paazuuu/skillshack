@@ -14,6 +14,7 @@ import { saveMediaUpload, startDownload, cancelDownload, mediaFor, mediaInfo, re
 import { createReadStream } from "node:fs";
 import { listVideos, sourceFor, linkTimestamps } from "./lib/videos.mjs";
 import { exportProject } from "./lib/obsidian.mjs";
+import { notionStatus, connectNotion, disconnectNotion, exportToNotion } from "./lib/notion.mjs";
 import { startQr, pollQr, qrLogin, logoutQr } from "./lib/bililogin.mjs";
 import { startSetup, setupState } from "./lib/setup.mjs";
 import { toolsReady, getSettings, saveSettings, checkLogin, checkEnv, BROWSERS, WHISPER_MODELS, MODELS, MODEL_UNITS, MODEL_PRESET } from "./lib/settings.mjs";
@@ -107,6 +108,10 @@ const routes = [
   ["POST", /^\/api\/settings\/check-login$/, () => checkLogin()],
   ["GET", /^\/api\/setup$/, () => ({ ...setupState(), ready: setupState().status === "running" ? null : toolsReady() })],
   ["POST", /^\/api\/setup$/, async (req) => startSetup({ whisper: (await body(req)).whisper !== false })],
+  ["GET", /^\/api\/notion$/, () => notionStatus()],
+  ["PUT", /^\/api\/notion$/, async (req) => connectNotion(await body(req))],
+  ["DELETE", /^\/api\/notion$/, () => (disconnectNotion(), notionStatus())],
+  ["POST", /^\/api\/projects\/([\w-]+)\/export\/notion$/, (_, [id]) => exportToNotion(id)],
   ["GET", /^\/api\/bili\/qr$/, () => ({ login: qrLogin() })],
   ["POST", /^\/api\/bili\/qr$/, () => startQr()],
   ["GET", /^\/api\/bili\/qr\/([\w-]+)$/, (_, [key]) => pollQr(key)],

@@ -66,6 +66,20 @@ export async function renderSettings({ view, $, esc, api, toast }) {
         <div class="row"><button class="btn primary">保存</button></div>
       </form>
 
+      <form class="panel stack" id="notionform">
+        <h2>Notion に書き出す</h2>
+        <p class="sub" style="margin:0">指定したページの下にデータベース「skillshack 案件」を作り、案件ごとに 1 行、その中に成果物とスキルのページを入れます。書き出しは案件の「成果物」画面のボタンから。押したときだけ Notion に送ります。</p>
+        <div id="notionstate" class="row"></div>
+        <ol class="meta" style="margin:0;padding-left:20px">
+          <li><a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener">Notion のインテグレーション画面</a>で新しい内部インテグレーションを作り、シークレット（トークン）をコピー</li>
+          <li>書き出し先にするページを開き、右上「•••」→「接続」から、作ったインテグレーションを追加</li>
+          <li>下にトークンとページのリンクを貼って「接続」</li>
+        </ol>
+        <div><label class="field">トークン（この PC の <code>app/notion.local.json</code> にだけ保存。Git には入りません）</label><input type="password" name="token" autocomplete="off" placeholder="ntn_…"></div>
+        <div><label class="field">書き出し先のページのリンク</label><input type="text" name="page" placeholder="https://www.notion.so/..."></div>
+        <div class="row"><button class="btn primary">接続</button></div>
+      </form>
+
       <form class="panel stack" id="py">
         <h2>実行環境</h2>
         <div><label class="field">Python（yt-dlp を入れた Python。仮想環境ならそのパス）</label><input type="text" name="python" value="${esc(s.python)}"></div>
@@ -144,6 +158,22 @@ export async function renderSettings({ view, $, esc, api, toast }) {
       reuseCache: cf.reuseCache.checked,
     });
     toast("Claude の設定を保存しました");
+  };
+  const nf = $("#notionform");
+  const notionDraw = (n) => {
+    $("#notionstate").innerHTML = n.connected ? `<span class="badge done">接続済み</span> <a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>
+      <button type="button" class="btn ghost" id="notionoff">接続を解除（トークンを削除）</button>` : "";
+    nf.token.placeholder = n.connected ? "保存済み（変えるときだけ入力）" : "ntn_…";
+    if (n.connected) $("#notionoff").onclick = async () => { notionDraw(await api("/api/notion", { method: "DELETE" })); toast("Notion の接続を解除しました"); };
+  };
+  api("/api/notion").then(notionDraw);
+  nf.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      notionDraw(await api("/api/notion", { method: "PUT", body: { token: nf.token.value, page: nf.page.value } }));
+      nf.reset();
+      toast("Notion に接続しました");
+    } catch (err) { toast(err.message); }
   };
   const of = $("#obs");
   of.onsubmit = async (e) => {
