@@ -14,6 +14,7 @@ import { saveMediaUpload, startDownload, cancelDownload, mediaFor, mediaInfo, re
 import { createReadStream } from "node:fs";
 import { listVideos, sourceFor, linkTimestamps } from "./lib/videos.mjs";
 import { exportProject } from "./lib/obsidian.mjs";
+import { startQr, pollQr, qrLogin, logoutQr } from "./lib/bililogin.mjs";
 import { getSettings, saveSettings, checkLogin, checkEnv, BROWSERS, WHISPER_MODELS, MODELS, MODEL_UNITS, MODEL_PRESET } from "./lib/settings.mjs";
 
 const PORT = Number(process.env.PORT || 4321);
@@ -102,6 +103,10 @@ const routes = [
   ["PUT", /^\/api\/settings$/, async (req) => saveSettings(await body(req))],
   ["GET", /^\/api\/env$/, () => checkEnv()],
   ["POST", /^\/api\/settings\/check-login$/, () => checkLogin()],
+  ["GET", /^\/api\/bili\/qr$/, () => ({ login: qrLogin() })],
+  ["POST", /^\/api\/bili\/qr$/, () => startQr()],
+  ["GET", /^\/api\/bili\/qr\/([\w-]+)$/, (_, [key]) => pollQr(key)],
+  ["DELETE", /^\/api\/bili\/qr$/, () => (logoutQr(), { ok: true })],
   ["GET", /^\/api\/projects$/, () => listProjects()],
   ["POST", /^\/api\/projects$/, async (req) => createProject(await body(req))],
   ["GET", /^\/api\/projects\/([\w-]+)$/, (_, [id]) => projectView(id)],

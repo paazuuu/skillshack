@@ -51,7 +51,7 @@ npm start          # http://localhost:4321 を開く
 | `CLAUDE_MODEL` / `CLAUDE_ALLOWED_TOOLS` | ヘッドレス実行のモデル（設定画面で段階ごとに選んでいないとき）・許可ツール |
 | `SKILLSHACK_RECOVER` | 再起動時に中断した実行を `resume`（既定）/ `off`（中断として表示） |
 | `SKILLSHACK_CHUNK_CHARS` | 字幕を分割する長さ（文字、既定 40000） |
-| `BILI_SESSDATA` | Bilibili の AI 字幕取得用 Cookie（秘密情報） |
+| `BILI_SESSDATA` | Bilibili の AI 字幕取得用 Cookie（秘密情報。QR ログインやブラウザのログインが使えない環境向け） |
 
 ## 審査と、実行 → 検証 → 改善の輪
 
@@ -129,7 +129,9 @@ npm start          # http://localhost:4321 を開く
 - `索引.md`: すべての案件とレンズの入口
 
 
-UI の「設定」で、Bilibili にログイン済みのブラウザ（chrome / chromium / edge / brave / firefox など）を選ぶと、そのブラウザの Cookie をこの PC の中で読んで使います（読み取りと復号は yt-dlp）。
+**いちばん簡単なのは QR コードでのログイン**です。「設定」→「QR コードを表示」を押し、スマホの Bilibili アプリで読み取って「确认登录」を押すだけ。パスワードは入力も保存もしません。受け取ったログインの Cookie は `app/bili-cookies.txt`（権限 600、Git には入らない）にだけ保存され、字幕取得と yt-dlp が使います（有効期限は約半年。「ログアウト」で削除）。ブラウザの設定より優先されます。
+
+ブラウザから読む方法もあります。UI の「設定」で、Bilibili にログイン済みのブラウザ（chrome / chromium / edge / brave / firefox など）を選ぶと、そのブラウザの Cookie をこの PC の中で読んで使います（読み取りと復号は yt-dlp）。
 
 - 412 エラー（リスク制御）を避け、ログインが必要な AI 字幕も取得します。
 - 字幕がない動画は「音声から文字起こし」をオンにすると、音声だけをダウンロードしてローカルの Whisper で文字起こしします（音声は終了後に削除）。

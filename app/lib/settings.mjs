@@ -1,4 +1,5 @@
 // Local, per-machine settings (not committed): which browser login to reuse, ASR, Python.
+import { cookieArgs } from "./bililogin.mjs";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -57,7 +58,7 @@ export function saveSettings(patch) {
 export function fetchOptions() {
   const s = getSettings();
   const args = [];
-  if (s.browser) args.push("--cookies-from-browser", s.profile ? `${s.browser}:${s.profile}` : s.browser);
+  args.push(...cookieArgs(s));
   if (s.asr) args.push("--asr");
   return { python: s.python, args, env: { ...process.env, WHISPER_MODEL: s.whisperModel }, asr: s.asr };
 }

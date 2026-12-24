@@ -10,6 +10,15 @@ export async function renderSettings({ view, $, esc, api, toast }) {
     <div class="stack" style="max-width:820px">
       <form class="panel stack" id="login">
         <h2>Bilibili のログイン</h2>
+        <div class="qrbox" id="qrbox">
+          <div class="grow">
+            <b>QR コードでログイン（おすすめ）</b>
+            <p class="meta" style="margin:4px 0 8px">スマホの Bilibili アプリで読み取って「确认登录」を押すだけ。パスワードは入力も保存もしません。ログインの Cookie はこの PC の <code>app/bili-cookies.txt</code> にだけ保存されます（Git には入りません）。ブラウザの設定より優先されます。</p>
+            <div class="row" id="qrstate"></div>
+          </div>
+          <div id="qrimg"></div>
+        </div>
+        <p class="meta" style="margin:0">または、ログイン済みのブラウザから読む:</p>
         <p class="sub" style="margin:0">ブラウザに保存されている Bilibili のログイン（Cookie）をそのまま使い、字幕・AI 字幕・音声を自動で取得します。412 エラー（リスク制御）の対策にもなります。Cookie はこの PC の中で読み、Bilibili への接続にだけ使います。</p>
         <div class="row">
           <div class="grow"><label class="field">ブラウザ</label>
@@ -79,12 +88,44 @@ export async function renderSettings({ view, $, esc, api, toast }) {
   $("#check").onclick = async () => {
     await save({ browser: lf.browser.value, profile: lf.profile.value });
     const res = $("#loginres");
-    res.textContent = "確認中…（OS の鍵の確認ダイアログが出たら許可してください）";
+    res.textContent = "確認中…";
     const r = await api("/api/settings/check-login", { method: "POST" });
     res.innerHTML = r.login
       ? `<span class="badge done">ログイン中: ${esc(r.uname)}${r.vip ? "（大会員）" : ""}</span>`
-      : `<span class="badge error">未ログイン</span> ${esc(r.error || "ブラウザで bilibili.com にログインしているか、ブラウザ名・プロファイルを確認してください")}`;
+      : `<span class="badge error">未ログイン</span> ${esc(r.error || "QR コードでログインするか、ブラウザで bilibili.com にログインしているか・ブラウザ名とプロファイルを確認してください")}`;
   };
+  // QR login: show the state, start a code, poll every 2 s until done / expired.
+  let qrTimer = null;
+  const qrDraw = async () => {
+    const { login } = await api("/api/bili/qr");
+    $("#qrimg").innerHTML = "";
+    $("#qrstate").innerHTML = login && !login.expired
+      ? `<span class="badge done">QR ログイン済み</span>${login.expires ? ` <span class="meta">有効期限 ${new Date(login.expires).toLocaleDateString()}</span>` : ""}
+         <button type="button" class="btn ghost" id="qrcheck">ログインを確認</button><button type="button" class="btn ghost" id="qrout">ログアウト（Cookie を削除）</button>`
+      : `${login?.expired ? `<span class="badge error">期限切れ</span> ` : ""}<button type="button" class="btn primary" id="qrstart">QR コードを表示</button>`;
+    $("#qrstart")?.addEventListener("click", qrStart);
+    $("#qrout")?.addEventListener("click", async () => { await api("/api/bili/qr", { method: "DELETE" }); toast("QR ログインの Cookie を削除しました"); qrDraw(); });
+    $("#qrcheck")?.addEventListener("click", () => $("#check").click());
+  };
+  const qrStart = async () => {
+    clearInterval(qrTimer);
+    let q;
+    try { q = await api("/api/bili/qr", { method: "POST" }); } catch (e) { $("#qrstate").innerHTML = `<span class="badge error">${esc(e.message)}</span>`; return; }
+    $("#qrimg").innerHTML = q.svg;
+    $("#qrstate").innerHTML = `<span class="meta" id="qrmsg">Bilibili アプリで読み取ってください（約 3 分有効）</span><button type="button" class="btn ghost" id="qrcancel">やめる</button>`;
+    $("#qrcancel").onclick = () => (clearInterval(qrTimer), qrDraw());
+    qrTimer = setInterval(async () => {
+      if (!document.body.contains($("#qrimg"))) return clearInterval(qrTimer);
+      try {
+        const r = await api(`/api/bili/qr/${q.key}`);
+        if (r.state === "scanned") $("#qrmsg").textContent = "読み取りました。アプリで「确认登录」を押してください";
+        if (r.state === "expired") { clearInterval(qrTimer); $("#qrimg").innerHTML = ""; $("#qrstate").innerHTML = `<span class="badge error">期限切れ</span> <button type="button" class="btn primary" id="qrstart">もう一度</button>`; $("#qrstart").onclick = qrStart; }
+        if (r.state === "done") { clearInterval(qrTimer); toast("Bilibili にログインしました"); await qrDraw(); $("#check").click(); }
+      } catch (e) { clearInterval(qrTimer); $("#qrstate").innerHTML = `<span class="badge error">${esc(e.message)}</span>`; }
+    }, 2000);
+  };
+  qrDraw();
+
   const af = $("#asr");
   af.onsubmit = async (e) => {
     e.preventDefault();

@@ -189,3 +189,8 @@ table.models select { width: auto; min-width: 200px; }
 .card.video .chips { margin-top: 8px; }
 .srcline { margin: 0 0 8px; font-size: 12px; }
 .md a[href*="t="] { font-variant-numeric: tabular-nums; }
+
+/* Bilibili QR login */
+.qrbox { display: flex; gap: 16px; align-items: flex-start; padding: 12px; border: 1px solid var(--line, #e5e5e0); border-radius: 10px; }
+#qrimg svg { width: 180px; height: 180px; display: block; background: #fff; border-radius: 8px; }
+#qrimg:empty { display: none; }

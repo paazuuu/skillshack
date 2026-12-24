@@ -1,5 +1,6 @@
 // Per-row media of a project: uploaded or downloaded video/audio files, and subtitle uploads.
 // Files live in projects/<id>/media/<index>.<ext> and projects/<id>/uploads/<index>.<ext>.
+import { cookieArgs } from "./bililogin.mjs";
 import { spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -71,7 +72,7 @@ export function startDownload(id, index, mode, onLog, onChange) {
   const format = mode === "video"
     ? ["-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b", "--merge-output-format", "mp4"]
     : ["-f", "ba[ext=m4a]/ba/b"];
-  const cookies = s.browser ? ["--cookies-from-browser", s.profile ? `${s.browser}:${s.profile}` : s.browser] : [];
+  const cookies = cookieArgs(s);
   // YouTube needs a JavaScript runtime for its challenges (as video-to-notes does): Node.js 22+ is this server.
   const js = /(^|\.)youtube\.com|youtu\.be/.test(new URL(url, "https://x").hostname) ? ["--js-runtimes", `node:${process.execPath}`] : [];
   const args = [...cmd.slice(1), ...cookies, ...js, ...format, "--no-playlist", "--newline", "--no-warnings",
@@ -79,7 +80,7 @@ export function startDownload(id, index, mode, onLog, onChange) {
 
   setMedia(id, index, { status: "downloading", mode, progress: 0, error: null, source: "download" });
   onChange();
-  onLog(`⬇ ${mode === "video" ? "動画" : "音声"}をダウンロード開始（行 ${index + 1}${cookies.length ? `、${s.browser} のログインを使用` : ""}）`);
+  onLog(`⬇ ${mode === "video" ? "動画" : "音声"}をダウンロード開始（行 ${index + 1}${cookies[0] === "--cookies" ? "、QR ログインを使用" : cookies.length ? `、${s.browser} のログインを使用` : ""}）`);
   const child = spawn(cmd[0], args, { env: process.env });
   downloads.set(key, child);
   let last = 0, lastPct = 0, err = "";
