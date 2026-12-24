@@ -37,6 +37,7 @@ export async function mockRun(p, stage, extra, log) {
       }
       for (const part of t.parts || []) await step(`🔧 Read ${t.folder}/${part}`);
       await step(`🔧 Read ${t.folder}/transcript.md`);
+      writeFileSync(join(ROOT, t.folder, "tags.json"), JSON.stringify({ tags: ["確認待ち", "検証の外部化", "時間軸"] }) + "\n");
       writeFileSync(f, `${DEMO}# ${t.url}\n\n## 一行要約\n（デモ）動画の主張の一行要約。\n\n## 観点\n### V1. ボトルネックの所在\n- **主張**: 詰まっているのは供給ではなく検証。\n- **根拠**: [01:23] 「…」\n\n### V2. 時間軸のずれ\n- **主張**: 設計者と利用者で時間軸が違う。\n- **根拠**: [05:40] 「…」\n`);
       outs.push(`${t.folder.replace(`projects/${p.id}/`, "")}/digest.md`);
     }

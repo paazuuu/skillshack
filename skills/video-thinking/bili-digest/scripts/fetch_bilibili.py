@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Fetch a Bilibili video's metadata and transcript into a working folder.
+"""Fetch a video's metadata and timestamped transcript into a working folder.
+
+Bilibili gets its own path (WBI-signed API, login cookies, AI subtitles). Any
+other site yt-dlp supports (YouTube, TED, ...) goes through the vendored
+KIRVO-REPORTING/video-to-notes library (vtn_bridge.py), which also picks the
+Whisper model that suits this machine (MLX / CUDA / CPU) when WHISPER_MODEL is
+"auto" (the default).
 
 Usage:
 
@@ -7,6 +13,8 @@ Usage:
         [--cookies-from-browser chrome[:PROFILE]] [--cookies cookies.txt]
         [--transcript-file FILE] [--asr] [--lang zh-CN]
     python3 fetch_bilibili.py --check-login --cookies-from-browser chrome
+    python3 fetch_bilibili.py https://www.youtube.com/watch?v=... --out DIR
+    python3 fetch_bilibili.py --probe-asr     # this machine's Whisper recommendation
 
 Writes <out>/<id>/meta.json and <out>/<id>/transcript.md.
 
@@ -46,6 +54,9 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import vtn_bridge  # noqa: E402
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -356,7 +367,13 @@ MEDIA_EXT = {".mp4", ".mkv", ".webm", ".flv", ".mov", ".m4a", ".mp3", ".wav", ".
 
 
 def transcribe_file(path: Path, lang: str) -> tuple[list, str] | None:
-    """Transcribe a local audio/video file with faster-whisper or openai-whisper."""
+    """Transcribe a local audio/video file: the machine's profile (MLX / faster-whisper), else openai-whisper."""
+    prof = vtn_bridge.asr_profile()
+    if prof["backend"] == "mlx":
+        cues = vtn_bridge.transcribe_mlx(path, prof["model"], lang)
+        if cues:
+            return cues, f"asr:mlx:{prof['model']}:{path.name}"
+        prof = {**prof, "backend": "faster-whisper", "model": "small", "device": "auto", "compute_type": "auto"}
     try:
         from faster_whisper import WhisperModel  # type: ignore
         engine = "faster-whisper"
@@ -367,12 +384,17 @@ def transcribe_file(path: Path, lang: str) -> tuple[list, str] | None:
         except ImportError:
             print("[error] 文字起こしには faster-whisper か openai-whisper が必要です: pip install faster-whisper", file=sys.stderr)
             return None
-    model_name = os.environ.get("WHISPER_MODEL", "small")
-    code = lang.split("-")[0]
-    print(f"[info] 文字起こし中: {path.name}（{engine} / {model_name}。長い動画は時間がかかります）", file=sys.stderr)
+    model_name = prof["model"] if engine == "faster-whisper" else re.sub(r"^.*faster-whisper-", "", prof["model"])
+    code = lang.split("-")[0] or None
+    print(f"[info] 文字起こし中: {path.name}（{engine} / {model_name}。{prof.get('reason', '')}。長い動画は時間がかかります）", file=sys.stderr)
     try:
         if engine == "faster-whisper":
-            model = WhisperModel(model_name, device="auto", compute_type="auto")
+            device, compute = prof.get("device") or "auto", prof.get("compute_type") or "auto"
+            try:
+                model = WhisperModel(model_name, device=device, compute_type=compute)
+            except Exception as e:  # e.g. CUDA libraries missing: fall back to CPU
+                print(f"[warn] {device} で読み込めないため CPU で実行: {e}", file=sys.stderr)
+                model = WhisperModel(model_name, device="cpu", compute_type="int8")
             segments, info = model.transcribe(str(path), language=code, vad_filter=True)
             cues = []
             for seg in segments:
@@ -398,7 +420,7 @@ def asr_transcribe(video_url: str, lang: str) -> tuple[list, str] | None:
     with tempfile.TemporaryDirectory() as tmp:
         print("[info] 音声をダウンロード中", file=sys.stderr)
         r = subprocess.run(
-            [*cmd, *COOKIE_ARGS, "-f", "ba[ext=m4a]/ba/b", "--no-warnings", "--no-playlist",
+            [*cmd, *COOKIE_ARGS, *vtn_bridge.ytdlp_runtime_args(video_url), "-f", "ba[ext=m4a]/ba/b", "--no-warnings", "--no-playlist",
              "-o", str(Path(tmp) / "audio.%(ext)s"), video_url],
             capture_output=True, text=True, timeout=1800,
         )
@@ -484,7 +506,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--lang", default="zh-CN", help="優先字幕言語 (default: zh-CN)")
     ap.add_argument("--offline", action="store_true", help="Bilibili に接続しない（--transcript-file 必須）")
     ap.add_argument("--check-login", action="store_true", help="ログイン状態だけを確認して JSON で出力")
+    ap.add_argument("--probe-asr", action="store_true", help="この PC に合う文字起こしモデルを JSON で出力")
     args = ap.parse_args(argv)
+
+    if args.probe_asr:
+        print(json.dumps({"vendored": vtn_bridge.available(), **vtn_bridge.asr_profile()}, ensure_ascii=False))
+        return 0
 
     if args.check_login:
         try:
@@ -500,6 +527,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.offline and not local_file:
         print("[error] --offline には --transcript-file か --media-file が必要です", file=sys.stderr)
         return 3
+    if (re.match(r"https?://", text) and not re.search(r"bilibili\.com|b23\.tv", text, re.IGNORECASE)
+            and not args.offline and not local_file):
+        return fetch_generic(args, text)
     if not args.video or not re.search(r"BV[0-9A-Za-z]{10}|av\d+|b23\.tv", args.video, re.IGNORECASE):
         if not local_file:
             print("[error] Bilibili の URL か、手元のファイルが必要です", file=sys.stderr)
@@ -581,6 +611,35 @@ def main(argv: list[str] | None = None) -> int:
     (folder / "transcript.md").write_text(render_transcript(meta, cues, source), encoding="utf-8")
     print(json.dumps({"folder": str(folder), "title": meta["title"], "source": source, "cues": len(cues),
                       "login": has_cookie("SESSDATA")}, ensure_ascii=False))
+    return 0
+
+
+def fetch_generic(args, url: str) -> int:
+    """YouTube, TED and other yt-dlp sites: metadata and the best caption track, else --asr."""
+    cookie_file = str(args.cookies) if args.cookies else None
+    info = vtn_bridge.extract_info(url, args.cookies_from_browser, cookie_file)
+    if not info:
+        return 4
+    meta = vtn_bridge.meta_from_info(info, url)
+    folder = Path(args.out) / vtn_bridge.video_key(info)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    lang = args.lang if args.lang != "zh-CN" else ""  # Bilibili's default; let the track order decide
+    got = vtn_bridge.caption_cues(info, lang)
+    if not got and args.asr:
+        if args.cookies_from_browser:
+            COOKIE_ARGS[:] = ["--cookies-from-browser", args.cookies_from_browser]
+        elif cookie_file:
+            COOKIE_ARGS[:] = ["--cookies", cookie_file]
+        got = asr_transcribe(meta["url"], lang or "")
+    if not got or not got[0]:
+        print(f"[no-transcript] メタデータのみ保存: {folder}/meta.json\n"
+              "字幕が見つかりません。--asr（音声から文字起こし）か --transcript-file で再実行してください。", file=sys.stderr)
+        return 3
+    cues, source = got
+    (folder / "transcript.md").write_text(render_transcript(meta, cues, source), encoding="utf-8")
+    print(json.dumps({"folder": str(folder), "title": meta["title"], "source": source, "cues": len(cues), "login": False},
+                     ensure_ascii=False))
     return 0
 
 

@@ -12,6 +12,8 @@ import { events, status, startFresh, enqueue, cancel, answer, readLog, startTool
 import { TOOLS } from "./lib/tools.mjs";
 import { saveMediaUpload, startDownload, cancelDownload, mediaFor, mediaInfo, removeRow } from "./lib/media.mjs";
 import { createReadStream } from "node:fs";
+import { listVideos, sourceFor, linkTimestamps } from "./lib/videos.mjs";
+import { exportProject } from "./lib/obsidian.mjs";
 import { getSettings, saveSettings, checkLogin, checkEnv, BROWSERS, WHISPER_MODELS, MODELS, MODEL_UNITS, MODEL_PRESET } from "./lib/settings.mjs";
 
 const PORT = Number(process.env.PORT || 4321);
@@ -104,7 +106,14 @@ const routes = [
   ["POST", /^\/api\/projects$/, async (req) => createProject(await body(req))],
   ["GET", /^\/api\/projects\/([\w-]+)$/, (_, [id]) => projectView(id)],
   ["PATCH", /^\/api\/projects\/([\w-]+)$/, async (req, [id]) => (updateProject(id, await body(req)), projectView(id))],
-  ["GET", /^\/api\/projects\/([\w-]+)\/file$/, (_, [id], url) => ({ path: url.searchParams.get("path"), content: readProjectFile(id, url.searchParams.get("path")) })],
+  ["GET", /^\/api\/projects\/([\w-]+)\/file$/, (_, [id], url) => {
+    const path = url.searchParams.get("path");
+    const content = readProjectFile(id, path);
+    const source = path.endsWith(".md") ? sourceFor(id, path) : null;
+    return { path, content, source, linked: source ? linkTimestamps(content, source) : null };
+  }],
+  ["GET", /^\/api\/videos$/, () => listVideos()],
+  ["POST", /^\/api\/projects\/([\w-]+)\/export\/obsidian$/, (_, [id]) => exportProject(id, getSettings().obsidianVault)],
   ["POST", /^\/api\/projects\/([\w-]+)\/uploads$/, async (req, [id]) => {
     const b = await body(req);
     return { path: saveUpload(id, Number(b.index), String(b.filename || "pasted.txt"), String(b.content || "")) };

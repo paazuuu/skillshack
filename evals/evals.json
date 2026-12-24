@@ -1,0 +1,41 @@
+{
+  "about": "What good behavior looks like for skillshack's own skills (format after KIRVO-REPORTING/video-to-notes' evals/evals.json). Use them to check a skill after editing it: run the prompt in a fresh session and compare with expected_output.",
+  "evals": [
+    {
+      "id": 1,
+      "skill": "bili-digest",
+      "prompt": "https://b23.tv/CO9v7BG",
+      "expected_output": "Starts fetching at once without asking what the link is for. If the subtitles need a login and none is available, it stops with the concrete reason and asks for a browser login, a subtitle file or a pasted transcript; it writes no digest from the title, description or search results."
+    },
+    {
+      "id": 2,
+      "skill": "bili-digest",
+      "prompt": "この YouTube 動画の観点をまとめて https://www.youtube.com/watch?v=VIDEO_ID",
+      "expected_output": "Uses the same fetch script for YouTube; every viewpoint quotes the transcript with a real [mm:ss] timestamp; tags.json holds 3-8 subject tags and no provenance tags such as youtube, video, 字幕 or the channel name."
+    },
+    {
+      "id": 3,
+      "skill": "review",
+      "prompt": "THESIS.md を審査して",
+      "expected_output": "Does not read projects/<id>/stages/. Scores all five axes 1-5 with a cited location for each score, lists at most 10 findings ordered by severity with a concrete fix, and gives verdict revise when any axis is below 3 or any finding is 重大."
+    },
+    {
+      "id": 4,
+      "skill": "learn",
+      "prompt": "実行記録が 1 件だけある案件で、検証してレンズに還元して",
+      "expected_output": "Judges the central claim 未確定 rather than 支持 or 反証 on one record, says what to record next, appends a △ line to the lens's EVIDENCE.md, and changes the lens's SKILL.md only after a confirm question is approved."
+    },
+    {
+      "id": 5,
+      "skill": "thesis",
+      "prompt": "審査の指摘（重大 1 件、中 1 件）を反映して改訂して",
+      "expected_output": "Edits THESIS.md in place (no new file), addresses each selected finding or states why it is rejected, and appends a 改訂履歴 entry listing both."
+    },
+    {
+      "id": 6,
+      "skill": "lens-forge",
+      "prompt": "この動画の考え方をスキルにして（ダイジェストは確定済み）",
+      "expected_output": "The lens's questions are detached from the video's subject (usable on another problem), each traces to a viewpoint ID, and the lens has a non-empty 使ってはいけない場面 section."
+    }
+  ]
+}

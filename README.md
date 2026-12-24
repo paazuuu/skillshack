@@ -1,6 +1,6 @@
 # skillshack — 動画の観点で問題を解くスキル
 
-Bilibili の動画から **観点**（問題の切り取り方）を抽出し、それを他の問題にも使える **思考スキル（レンズ）** として梱包し、動画の先まで **発展** させ、あなたのテーマに適用して **論文形式の論考** と **実際に使える成果物** を作るためのエージェントスキル群です。
+Bilibili・YouTube などの動画から **観点**（問題の切り取り方）を抽出し、それを他の問題にも使える **思考スキル（レンズ）** として梱包し、動画の先まで **発展** させ、あなたのテーマに適用して **論文形式の論考** と **実際に使える成果物** を作るためのエージェントスキル群です。
 
 構成と書き方は [mattpocock/skills](https://github.com/mattpocock/skills) に倣っています（小さく、組み合わせ可能で、各段階でユーザーが判断を握る）。
 
@@ -13,9 +13,11 @@ URL ──/bili-digest──▶ ダイジェスト ──/lens-forge──▶ �
 ## 画面（UI）で使う
 
 ```bash
-npm install
+./install.sh       # macOS / Linux（Windows: powershell -ExecutionPolicy Bypass -File .\install.ps1）
 npm start          # http://localhost:4321 を開く
 ```
+
+インストーラは Node.js 22+ と Python 3.10+ を確認し、`.venv` に `yt-dlp[default]` と、**この PC に合う文字起こし**（Apple Silicon は mlx-whisper、それ以外は faster-whisper。入れるかは確認します）を入れ、設定にその Python を書き込みます。足りないものと入れ方は `npm run doctor` でいつでも確認できます。手動なら `npm install` → `npm start` だけでも動きます（字幕の自動取得には `pip install "yt-dlp[default]"`）。
 
 | 画面 | できること |
 |---|---|
@@ -30,7 +32,10 @@ npm start          # http://localhost:4321 を開く
 | 独立審査（論考・設計図の画面） | 別の Claude が 5 軸で採点し指摘を出す。指摘を選んで「反映して改訂」 |
 | LOOP 実行・検証 | やってみた結果を記録 →「検証してレンズに還元」 |
 | NAVI ナビ・道具 | 「次の一手」の推奨と、mattpocock スキル 13 種の実行・履歴 |
-| OUTPUT 成果物 | 案件フォルダの全ファイルを閲覧・ダウンロード |
+| OUTPUT 成果物 | 案件フォルダの全ファイルを閲覧・ダウンロード。**Obsidian に書き出す** |
+| 動画（上部メニュー） | 解析したすべての動画のライブラリ。題名・投稿者・主題タグで検索、「この動画で新しい案件」 |
+
+- **時刻のリンク**: ダイジェスト・論考などの `[mm:ss]` は、元の動画のその場面（`?t=秒`）へのリンクになります。
 
 - **複数案件**: 案件は `projects/<id>/` ごとに独立。別々の案件は並列で実行されます（既定 2 本、`SKILLSHACK_PARALLEL` で変更）。同じ案件の中は順番に実行。
 - **実行エンジン**: Claude Code CLI をヘッドレス（`claude -p`）で起動して各スキルを動かします。API キーは不要で、Claude Code のログイン状態を使います。質問はすべてファイル経由で UI に届きます（`app/HEADLESS.md`）。
@@ -108,11 +113,20 @@ npm start          # http://localhost:4321 を開く
 
 | 方法 | 内容 |
 |---|---|
-| URL | Bilibili の URL・BV 番号・b23.tv。字幕を自動取得 |
+| URL | Bilibili の URL・BV 番号・b23.tv、YouTube・TED など yt-dlp が対応するサイトの URL。字幕を自動取得 |
 | **⬇ 音声 / ⬇ 動画** | URL からファイルをダウンロードして案件（`projects/<id>/media/`）に保存。「設定」のブラウザのログインを使用。進み具合を表示し、「PC に保存」で手元にも保存できる。動画は ffmpeg が必要 |
 | **📎 添付** | 自分でダウンロードした動画・音声（mp4 / m4a / mp3 / mkv / flv / wav など）か字幕（srt / vtt / json / txt）。URL なしの行でも可。大きなファイルもそのまま送れる（進捗表示あり） |
 
-動画・音声ファイルは、この PC の Whisper（faster-whisper か openai-whisper）で文字起こししてから解析します。
+動画・音声ファイルは、この PC の Whisper で文字起こししてから解析します。モデルは「設定」の既定「自動」で、この PC の性能から選びます（Apple Silicon → MLX、NVIDIA GPU → VRAM に応じて large-v3-turbo / small、CPU → RAM に応じて small / base / tiny）。解析を確定すると、文字起こしに使った動画・音声ファイルは削除します（字幕は残る。「設定」で変更可）。
+
+## Obsidian に書き出す
+
+「設定」で Vault のフォルダを指定し、案件の「成果物」画面で **Obsidian に書き出す** を押すと、`<Vault>/skillshack/` に次を書きます（それ以外の場所には書きません。書き出し直すと上書き）。
+
+- `案件/<案件名>/`: ダイジェスト・字幕・論考・設計図・審査・実行記録などのノート。プロパティ（種類・案件・動画・元 URL）と、動画の主題タグ付き。時刻は元動画へのリンク
+- `案件/<案件名>/<案件名>.md`: その案件の目次（テーマ・審査の判定・実行記録の数と、各ノートへのリンク）
+- `レンズ/<名前>.md`: 案件で使ったスキル（SKILL・発展・実績をまとめて 1 枚）
+- `索引.md`: すべての案件とレンズの入口
 
 
 UI の「設定」で、Bilibili にログイン済みのブラウザ（chrome / chromium / edge / brave / firefox など）を選ぶと、そのブラウザの Cookie をこの PC の中で読んで使います（読み取りと復号は yt-dlp）。
@@ -130,7 +144,11 @@ UI の「設定」で、Bilibili にログイン済みのブラウザ（chrome /
 1. `--transcript-file`: 手元の `.srt` / `.vtt` / Bilibili 字幕 `.json` / `.txt`
 2. Bilibili の CC/AI 字幕（API）。ログインは `--cookies-from-browser chrome`（ブラウザのログインを再利用）、`--cookies cookies.txt`、または環境変数 `BILI_SESSDATA`。
 3. yt-dlp による字幕取得（API が弾かれたときの代替）
-4. `--asr`: 音声をダウンロードして faster-whisper / openai-whisper で文字起こし。
+4. `--asr`: 音声をダウンロードして文字起こし（mlx-whisper / faster-whisper / openai-whisper。モデルは PC に合わせて自動）。
+
+Bilibili 以外の URL（YouTube・TED など）は yt-dlp で情報を読み、同梱の video-to-notes の規則で字幕を選びます（人が付けた字幕 → 自動字幕、言語は 中文 → 英語 → 日本語 → 韓国語の順）。出力先は `<出力>/<サイト>-<ID>/`（例: `youtube-dQw4w9WgXcQ`）。YouTube には Node.js 22+ か Deno が要ります。この PC のおすすめモデルは `fetch_bilibili.py --probe-asr` で確認できます。
+
+**字幕が取れないとき、メタデータや概要欄から要約を作ることはしません**（観点のでっち上げを防ぐため）。理由を示して、字幕ファイル・ログイン・文字起こしのどれかを頼みます。
 
 ログイン確認だけなら `python3 skills/video-thinking/bili-digest/scripts/fetch_bilibili.py --check-login --cookies-from-browser chrome`。
 
@@ -140,8 +158,9 @@ UI の「設定」で、Bilibili にログイン済みのブラウザ（chrome /
 
 ```bash
 npm install
-npm test          # 取得スクリプトのオフラインテスト
-npm run check     # SKILL.md frontmatter の検証
+npm test          # 取得スクリプトとライブラリ・書き出しのオフラインテスト
+npm run check     # SKILL.md frontmatter と evals/evals.json の検証
+npm run doctor    # この PC に足りないもの
 npm run sync      # スキル登録（plugin.json と .claude/skills/ を更新）
 ```
 
@@ -152,7 +171,7 @@ claude plugin marketplace add paazuuu/skillshack
 claude plugin install skillshack@skillshack
 ```
 
-用語は [GLOSSARY.md](GLOSSARY.md) を参照。
+用語は [GLOSSARY.md](GLOSSARY.md) を参照。自前スキルの期待される振る舞いの例は `evals/evals.json`（スキルを直したら、新しい会話でプロンプトを試して照合する）。
 
 ## 同梱: mattpocock/skills
 
@@ -163,6 +182,14 @@ claude plugin install skillshack@skillshack
 - 連携: `frame-problem` は `grilling` の手順で質問し、`thesis` は事実調査を `research` に、コードの成果物を `to-spec` → `tdd` に引き渡します。
 - 注意: 同梱の `code-review` は Claude Code 組み込みの `/code-review` と同じ名前です。
 
+## 同梱: KIRVO-REPORTING/video-to-notes
+
+[video-to-notes](https://github.com/KIRVO-REPORTING/video-to-notes) を `vendor/video-to-notes/` に同梱し（MIT。`docs/` は除く）、字幕取得の部品として使っています（`skills/video-thinking/bili-digest/scripts/vtn_bridge.py`）: PC 性能に合わせた Whisper の選択、字幕トラックの選択、YouTube の JavaScript 実行環境。ほかに次の考え方を取り入れました: 動画ライブラリと主題タグ（`tags.json`）、時刻のリンク、Obsidian への書き出し、インストーラと診断、「URL だけでもすぐ始める」「字幕がないのにメタデータで代用しない」の規則、`evals.json`、処理後のメディア削除。Notion 連携は取り入れていません。
+
+- 更新: `bash scripts/update-vendor.sh video-to-notes`
+
 ## Credits
 
 `vendor/mattpocock-skills/` は [mattpocock/skills](https://github.com/mattpocock/skills)（MIT License, © 2026 Matt Pocock）の複製です。構成・`scripts/check-frontmatter.mjs`・`frame-problem` の質問ラウンド書式も同プロジェクトを参考・改変しています。
+
+`vendor/video-to-notes/` は [KIRVO-REPORTING/video-to-notes](https://github.com/KIRVO-REPORTING/video-to-notes)（MIT License, © 2026 KIRVO-REPORTING）の複製です。`install.sh` / `install.ps1`・`evals/evals.json`・Obsidian 書き出し・タグの規則も同プロジェクトを参考にしています。

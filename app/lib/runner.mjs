@@ -18,7 +18,7 @@ import {
 } from "./projects.mjs";
 import { mockRun } from "./mock.mjs";
 import { fetchOptions, getSettings, modelFor } from "./settings.mjs";
-import { mediaFor, recoverDownloads } from "./media.mjs";
+import { mediaFor, recoverDownloads, deleteMediaFiles } from "./media.mjs";
 import { videoKey, restore, storeTranscript, storeDigests, chunkTranscript } from "./cache.mjs";
 
 export const events = new EventEmitter();
@@ -366,6 +366,10 @@ function afterDone(projectId, stage, result) {
   if (stage === "digest" && getSettings().reuseCache) {
     const keys = storeDigests(join(projectDir(projectId), "digests"));
     if (keys.length) log(projectId, stage, `🗃 確定したダイジェストを他の案件のために保存: ${keys.join(", ")}`);
+  }
+  if (stage === "digest" && getSettings().deleteMedia) {
+    const removed = deleteMediaFiles(projectId);
+    if (removed.length) log(projectId, stage, `🧹 文字起こし済みの動画・音声ファイルを削除しました: ${removed.join(", ")}（設定で変更可）`);
   }
   if (isTool(stage) && result.review) {
     const r = result.review;

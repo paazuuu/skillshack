@@ -68,7 +68,8 @@ export function buildPrompt(p, stage, extra = {}) {
 取得済みの字幕:
 ${list}
 
-各動画について \`${dir}/digests/<ID>/digest.md\` を DIGEST-FORMAT.md どおりに書く。
+各動画について \`${dir}/digests/<ID>/digest.md\` を DIGEST-FORMAT.md どおりに書き、同じフォルダに \`tags.json\`（主題タグ 3〜8 個、出所・作業のラベルは禁止）を書く。
+字幕が空・壊れている動画は、メタデータや推測で埋めず、その旨を質問で知らせる。
 関門（手順 4）: 各動画の三行要約と観点一覧を、動画ごとに 1 つの \`confirm\` 質問として出す。
 複数動画で観点が重なる・対立する場合は、それも別の質問で知らせる。
 ${footer}`;

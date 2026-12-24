@@ -17,6 +17,7 @@ function* skillFiles(dir) {
 }
 
 const failures = [];
+const names = new Set();
 
 for (const file of skillFiles(join(root, "skills"))) {
   const where = relative(root, file);
@@ -31,11 +32,22 @@ for (const file of skillFiles(join(root, "skills"))) {
     continue;
   }
   const data = doc.toJS();
+  if (data?.name) names.add(data.name);
   for (const key of ["name", "description"]) {
     if (typeof data?.[key] !== "string" || data[key].trim() === "") {
       failures.push(`${where}: missing \`${key}\``);
     }
   }
+}
+
+// evals/evals.json: valid JSON, unique ids, every skill it names exists.
+const evals = JSON.parse(readFileSync(join(root, "evals", "evals.json"), "utf8")).evals;
+const ids = new Set();
+for (const e of evals) {
+  if (ids.has(e.id)) failures.push(`evals/evals.json: duplicate id ${e.id}`);
+  ids.add(e.id);
+  if (!names.has(e.skill)) failures.push(`evals/evals.json: eval ${e.id} names unknown skill \`${e.skill}\``);
+  if (!e.prompt || !e.expected_output) failures.push(`evals/evals.json: eval ${e.id} needs prompt and expected_output`);
 }
 
 if (failures.length > 0) {
@@ -45,4 +57,4 @@ if (failures.length > 0) {
   );
   process.exit(1);
 }
-console.log("All SKILL.md frontmatter parses.");
+console.log(`All SKILL.md frontmatter parses; ${evals.length} evals name existing skills.`);

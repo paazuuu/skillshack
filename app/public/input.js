@@ -31,6 +31,7 @@ export function renderInput(main, p, { api, esc, toast, $, $$, reload }) {
     if (p.uploads?.includes(i)) parts.push(`<span class="badge done">✔ 字幕ファイル添付済み</span>`);
     if (m.status === "downloading") parts.push(`<span class="badge running">ダウンロード中 ${Math.round(m.progress || 0)}%</span> <button class="btn ghost" data-act="cancel">中止</button>`);
     if (m.status === "done") parts.push(`<span class="badge done">✔ ${esc(m.source === "upload" ? m.name || m.file : m.file)}${m.size ? `（${fmtMB(m.size)}）` : ""}</span> <a class="btn ghost" href="/api/projects/${p.id}/media/${i}">PC に保存</a>`);
+    if (m.status === "deleted") parts.push(`<span class="badge">文字起こし済み・ファイルは削除</span> <span class="meta">${esc(m.name || "")}</span>`);
     if (m.status === "error") parts.push(`<span class="badge error">ダウンロード失敗</span> <span class="meta">${esc(m.error || "")}</span>`);
     return parts.join(" ");
   };
@@ -39,7 +40,7 @@ export function renderInput(main, p, { api, esc, toast, $, $$, reload }) {
       <div><h2>動画</h2>
         <p class="sub" style="margin:0">1 行 = 1 本の動画。次のどれでも解析に回せます（優先順: 字幕ファイル → 動画・音声ファイル → URL から自動取得）。</p>
         <ul class="hint">
-          <li><b>URL</b>: Bilibili の URL・BV 番号・b23.tv 短縮リンク。字幕を自動取得します。</li>
+          <li><b>URL</b>: Bilibili の URL・BV 番号・b23.tv 短縮リンク、または YouTube・TED など yt-dlp が対応するサイトの URL。字幕を自動取得します（人の字幕 → 自動字幕の順）。</li>
           <li><b>⬇ 音声 / ⬇ 動画</b>: URL からファイルをダウンロードして案件に保存（「設定」のブラウザのログインを使用）。保存したファイルは文字起こしに使われ、PC にも保存できます。</li>
           <li><b>📎 添付</b>: 自分でダウンロードした動画・音声（mp4 / m4a / mp3 など）か、字幕ファイル（srt / vtt / json / txt）。URL なしでも使えます。</li>
         </ul>
@@ -48,7 +49,7 @@ export function renderInput(main, p, { api, esc, toast, $, $$, reload }) {
         <div class="vrow" data-i="${i}">
           <div class="urlrow">
             <span class="i">${i + 1}</span>
-            <input type="text" class="u" value="${esc(u)}" placeholder="https://www.bilibili.com/video/BV...（ファイルだけなら空欄）">
+            <input type="text" class="u" value="${esc(u)}" placeholder="Bilibili / YouTube の URL（ファイルだけなら空欄）">
             <button class="btn" data-act="dl-audio" title="URL から音声だけをダウンロード">⬇ 音声</button>
             <button class="btn" data-act="dl-video" title="URL から動画をダウンロード（ffmpeg が必要）">⬇ 動画</button>
             <label class="btn" title="動画・音声・字幕ファイルを添付">📎 添付<input type="file" accept="${ACCEPT}" hidden></label>

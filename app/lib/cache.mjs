@@ -9,9 +9,11 @@ export const CACHE = join(ROOT, "cache", "videos");
 const FILES = ["meta.json", "transcript.md"];
 const DEMO_MARK = "デモエンジンの出力";
 
-/** The folder key fetch_bilibili.py uses for a URL (BVxxxx, BVxxxx-p2, av123), or null. */
+/** The folder key fetch_bilibili.py uses for a URL (BVxxxx, BVxxxx-p2, av123, youtube-<id>), or null. */
 export function videoKey(url) {
   const text = String(url || "");
+  const yt = text.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/))([\w-]{11})/)?.[1];
+  if (yt) return `youtube-${yt}`;
   const bv = text.match(/BV[0-9A-Za-z]{10}/)?.[0];
   const av = !bv && text.match(/(?:^|[^\w])av(\d+)/i)?.[1];
   if (!bv && !av) return null;
@@ -20,7 +22,8 @@ export function videoKey(url) {
   return page > 1 ? `${base}-p${page}` : base;
 }
 
-const isVideoKey = (k) => /^(BV[0-9A-Za-z]{10}|av\d+)(-p\d+)?$/.test(k);
+// Bilibili keys, or <extractor>-<id> from other sites; never row-N (a local file).
+const isVideoKey = (k) => /^(BV[0-9A-Za-z]{10}|av\d+)(-p\d+)?$/.test(k) || (/^[a-z0-9]+-[\w-]+$/.test(k) && !/^row-\d+$/.test(k));
 
 export function cached(key) {
   if (!key) return null;
@@ -34,7 +37,7 @@ export function restore(key, dest) {
   const c = cached(key);
   if (!c) return null;
   mkdirSync(dest, { recursive: true });
-  for (const f of [...FILES, ...(c.digest ? ["digest.md"] : [])]) {
+  for (const f of [...FILES, ...(c.digest ? ["digest.md", "tags.json"] : [])]) {
     if (existsSync(join(c.dir, f))) copyFileSync(join(c.dir, f), join(dest, f));
   }
   return { digest: c.digest };
@@ -60,6 +63,7 @@ export function storeDigests(digestsDir) {
     if (!isVideoKey(key) || !existsSync(f) || !existsSync(join(CACHE, key))) continue;
     if (readFileSync(f, "utf8").includes(DEMO_MARK)) continue;
     copyFileSync(f, join(CACHE, key, "digest.md"));
+    if (existsSync(join(digestsDir, key, "tags.json"))) copyFileSync(join(digestsDir, key, "tags.json"), join(CACHE, key, "tags.json"));
     out.push(key);
   }
   return out;

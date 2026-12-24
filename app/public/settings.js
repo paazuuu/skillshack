@@ -23,7 +23,9 @@ export async function renderSettings({ view, $, esc, api, toast }) {
         <h2>字幕がない動画</h2>
         <label class="row"><input type="checkbox" name="asr" ${s.asr ? "checked" : ""}> 音声だけをダウンロードして、この PC で文字起こしする（Whisper）</label>
         <div><label class="field">文字起こしモデル（大きいほど正確・遅い）</label>
-          <select name="whisperModel">${models.map((m) => `<option ${m === s.whisperModel ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+          <select name="whisperModel">${models.map((m) => `<option value="${m}" ${m === s.whisperModel ? "selected" : ""}>${m === "auto" ? "自動（この PC に合わせる・推奨）" : m}</option>`).join("")}</select>
+          ${env.asr ? `<p class="meta" style="margin:6px 0 0">この PC のおすすめ: <b>${esc(env.asr.backend)} / ${esc(env.asr.model)}</b>（${esc(env.asr.device || "")}${env.asr.compute_type ? ` · ${esc(env.asr.compute_type)}` : ""}）— ${esc(env.asr.reason || "")}<br>判定は同梱の video-to-notes（KIRVO-REPORTING）の表: Apple Silicon は MLX、NVIDIA は VRAM、CPU は RAM で選びます。</p>` : ""}</div>
+        <label class="row"><input type="checkbox" name="deleteMedia" ${s.deleteMedia ? "checked" : ""}> 解析（観点）を確定したら、文字起こしに使った動画・音声ファイルを削除する（ディスクの節約）</label>
         <p class="meta" style="margin:0">ダウンロードした音声は文字起こし後に削除されます。取得した内容は自分の解析のためだけに使い、再配布しないでください。</p>
         <div class="row"><button class="btn primary">保存</button></div>
       </form>
@@ -45,13 +47,21 @@ export async function renderSettings({ view, $, esc, api, toast }) {
         <div class="row"><button class="btn primary">保存</button></div>
       </form>
 
+      <form class="panel stack" id="obs">
+        <h2>Obsidian に書き出す</h2>
+        <p class="sub" style="margin:0">案件の成果物（ダイジェスト・論考・設計図・審査・実行記録）とスキル（レンズ）を、Obsidian の Vault にノートとして書き出します。タグとプロパティ（frontmatter）付き、時刻は元動画へのリンクに、索引ノートから辿れます。書き出しは案件の「成果物」画面のボタンから。</p>
+        <div><label class="field">Vault のフォルダ（例: /Users/you/Documents/MyVault）</label><input type="text" name="obsidianVault" value="${esc(s.obsidianVault)}" placeholder="空欄なら書き出しません"></div>
+        <p class="meta" style="margin:0">Vault の中の <code>skillshack/</code> フォルダにだけ書き込みます。</p>
+        <div class="row"><button class="btn primary">保存</button></div>
+      </form>
+
       <form class="panel stack" id="py">
         <h2>実行環境</h2>
         <div><label class="field">Python（yt-dlp を入れた Python。仮想環境ならそのパス）</label><input type="text" name="python" value="${esc(s.python)}"></div>
         <ul class="checks">
           ${check(env.python, "Python", "Python 3.10 以上をインストール")}
-          ${check(env.ytdlp, "yt-dlp（ブラウザ Cookie の読み取り・字幕・音声）", `${s.python} -m pip install -U yt-dlp`)}
-          ${check(env.fasterWhisper || env.whisper, "Whisper（音声の文字起こし。使う場合のみ）", `${s.python} -m pip install -U faster-whisper`)}
+          ${check(env.ytdlp, "yt-dlp（ブラウザ Cookie の読み取り・字幕・音声。YouTube 対応込み）", `${s.python} -m pip install -U "yt-dlp[default]"`)}
+          ${check(env.fasterWhisper || env.whisper || env.mlxWhisper, "Whisper（音声の文字起こし。使う場合のみ）", env.asr?.backend === "mlx" ? `${s.python} -m pip install -U mlx-whisper` : `${s.python} -m pip install -U faster-whisper`)}
           ${check(env.ffmpeg, "ffmpeg（音声の変換。使う場合のみ）", "sudo apt install ffmpeg")}
           ${check(env.claude, "Claude Code CLI（解析の実行）", "npm install -g @anthropic-ai/claude-code")}
         </ul>
@@ -78,7 +88,7 @@ export async function renderSettings({ view, $, esc, api, toast }) {
   const af = $("#asr");
   af.onsubmit = async (e) => {
     e.preventDefault();
-    await save({ asr: af.asr.checked, whisperModel: af.whisperModel.value });
+    await save({ asr: af.asr.checked, whisperModel: af.whisperModel.value, deleteMedia: af.deleteMedia.checked });
     toast("文字起こし設定を保存しました");
   };
   const cf = $("#claude");
@@ -96,6 +106,12 @@ export async function renderSettings({ view, $, esc, api, toast }) {
       reuseCache: cf.reuseCache.checked,
     });
     toast("Claude の設定を保存しました");
+  };
+  const of = $("#obs");
+  of.onsubmit = async (e) => {
+    e.preventDefault();
+    await save({ obsidianVault: of.obsidianVault.value });
+    toast("Obsidian の設定を保存しました");
   };
   const pf = $("#py");
   pf.onsubmit = async (e) => {

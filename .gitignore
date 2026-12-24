@@ -5,3 +5,4 @@ __pycache__/
 projects/*/stages/*/log.jsonl
 app/settings.local.json
 cache/
+.venv/

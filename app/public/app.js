@@ -54,6 +54,7 @@ async function hydrate(el) {
     code.parentElement.replaceWith(div);
     nodes.push(div);
   }
+  for (const a of $$('a[href^="http"]', el)) (a.target = "_blank"), (a.rel = "noopener");
   if (nodes.length) await mermaid.run({ nodes }).catch(() => {});
 }
 
@@ -62,10 +63,11 @@ window.addEventListener("hashchange", route);
 async function route() {
   state.route = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   state.dirty = false;
-  $$(".topnav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#/${["lenses", "settings"].includes(state.route[0]) ? state.route[0] : ""}`));
+  $$(".topnav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#/${["lenses", "settings", "videos"].includes(state.route[0]) ? state.route[0] : ""}`));
   try {
     if (state.route[0] === "p") await renderProject(state.route[1], state.route[2]);
     else if (state.route[0] === "lenses") await renderLenses();
+    else if (state.route[0] === "videos") await renderVideos();
     else if (state.route[0] === "settings") await renderSettings();
     else await renderHome();
   } catch (e) {
@@ -81,13 +83,13 @@ async function renderHome() {
   <section class="hero">
     <div>
       <h1>動画の観点を、<br>自分の問題を解く道具に。</h1>
-      <p class="sub">Bilibili の動画から観点を抽出し、思考スキルとして梱包・発展させ、あなたの目的に適用して論考と設計図まで作ります。案件はいくつでも並行して進められます。</p>
+      <p class="sub">Bilibili や YouTube の動画から観点を抽出し、思考スキルとして梱包・発展させ、あなたの目的に適用して論考と設計図まで作ります。案件はいくつでも並行して進められます。</p>
       <ol class="flow">${["URL", ...STAGES.map((s) => s.label)].map((l) => `<li>${l}</li>`).join("")}</ol>
     </div>
     <form class="panel stack" id="newp">
       <h2>新しい案件</h2>
-      <div><label class="field">Bilibili の URL（改行で複数）</label>
-        <textarea name="urls" class="code" placeholder="https://www.bilibili.com/video/BV...&#10;https://b23.tv/..." required></textarea></div>
+      <div><label class="field">動画の URL（Bilibili・YouTube など。改行で複数）</label>
+        <textarea name="urls" class="code" placeholder="https://www.bilibili.com/video/BV...&#10;https://b23.tv/...&#10;https://www.youtube.com/watch?v=..." required></textarea></div>
       <div><label class="field">案件名</label><input type="text" name="title" placeholder="例: 現場の確認待ちを減らす"></div>
       <div class="row">
         <button class="btn primary" name="go" value="run">作成して解析を開始</button>
@@ -154,6 +156,56 @@ async function renderLenses() {
       box.scrollIntoView({ behavior: "smooth" });
     };
   }
+}
+
+// --------------------------------------------------------------- videos --
+const PLATFORM = { bilibili: "Bilibili", youtube: "YouTube", file: "ファイル", ted: "TED" };
+const fmtDur = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
+
+async function renderVideos() {
+  const videos = await api("/api/videos");
+  const tags = [...videos.flatMap((v) => v.tags).reduce((m, t) => m.set(t, (m.get(t) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
+  view.innerHTML = `
+    <h1>動画ライブラリ</h1>
+    <p class="sub">これまでに解析したすべての動画（案件をまたいで）。同じ動画は字幕と確定済みダイジェストが再利用されます。タグは各動画の主題タグ（<code>tags.json</code>）。</p>
+    <div class="panel stack">
+      <input type="text" id="vq" placeholder="題名・投稿者・タグで検索">
+      ${tags.length ? `<div class="chips" id="vtags">${tags.slice(0, 40).map(([t, n]) => `<span class="chip" data-t="${esc(t)}">${esc(t)} <span class="meta">${n}</span></span>`).join("")}</div>` : ""}
+    </div>
+    <div id="vlist" style="margin-top:16px"></div>`;
+  let active = "";
+  const draw = () => {
+    const q = $("#vq").value.trim().toLowerCase();
+    const list = videos.filter((v) => (!active || v.tags.includes(active)) &&
+      (!q || [v.title, v.owner, ...v.tags].join(" ").toLowerCase().includes(q)));
+    $("#vlist").innerHTML = list.length ? `<div class="cards">${list.map((v) => `
+      <div class="card video">
+        <h3>${esc(v.title)}</h3>
+        <div class="meta">${esc(PLATFORM[v.platform] || v.platform)}${v.owner ? ` · ${esc(v.owner)}` : ""}${v.duration ? ` · ${fmtDur(v.duration)}` : ""}${v.hasDigest ? " · ダイジェスト済み" : v.hasTranscript ? " · 字幕のみ" : ""}</div>
+        ${v.tags.length ? `<div class="chips small">${v.tags.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>` : ""}
+        <div class="row" style="margin-top:10px;flex-wrap:wrap">
+          ${v.url ? `<a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">元の動画 ↗</a>` : ""}
+          ${v.projects.map((p) => `<a class="btn ghost" href="#/p/${p.id}/digest">${esc(p.title)}</a>`).join("")}
+          ${v.url ? `<button class="btn" data-newp="${esc(v.url)}" data-title="${esc(v.title)}">この動画で新しい案件</button>` : ""}
+        </div>
+      </div>`).join("")}</div>` : `<div class="empty">${videos.length ? "該当する動画がありません。" : "まだ動画がありません。案件を作って解析すると、ここに集まります。"}</div>`;
+  };
+  $("#vq").oninput = draw;
+  $("#vtags")?.addEventListener("click", (e) => {
+    const c = e.target.closest(".chip");
+    if (!c) return;
+    active = active === c.dataset.t ? "" : c.dataset.t;
+    $$("#vtags .chip").forEach((x) => x.classList.toggle("on", x.dataset.t === active));
+    draw();
+  });
+  $("#vlist").onclick = async (e) => {
+    const b = e.target.closest("[data-newp]");
+    if (!b) return;
+    const p = await api("/api/projects", { method: "POST", body: { title: b.dataset.title, urls: [b.dataset.newp] } });
+    await api(`/api/projects/${p.id}/stages/digest/run`, { method: "POST", body: {} }).catch((err) => toast(err.message));
+    location.hash = `#/p/${p.id}/digest`;
+  };
+  draw();
 }
 
 // -------------------------------------------------------------- project --
@@ -732,7 +784,17 @@ async function renderOutcomes(main, p) {
 // ---------------------------------------------------------------- files --
 async function renderFiles(main, p) {
   if (!p.files.length) return (main.innerHTML = `<div class="empty">まだ成果物はありません。</div>`);
-  main.innerHTML = `<div class="panel"><h2>成果物</h2><p class="sub">案件フォルダ <code>projects/${esc(p.id)}/</code> のファイル。</p><div id="ft"></div></div>`;
+  main.innerHTML = `<div class="panel"><div class="row"><h2 class="grow" style="margin:0">成果物</h2>
+    <button class="btn" id="obsidian" title="設定画面で指定した Vault の skillshack/ に書き出します">Obsidian に書き出す</button></div>
+    <p class="sub">案件フォルダ <code>projects/${esc(p.id)}/</code> のファイル。</p><div id="obsres"></div><div id="ft"></div></div>`;
+  $("#obsidian", main).onclick = async () => {
+    try {
+      const r = await api(`/api/projects/${p.id}/export/obsidian`, { method: "POST" });
+      $("#obsres", main).innerHTML = `<div class="summary">${r.notes} 件のノートを書き出しました: <code>${esc(r.dir)}</code> · <a href="${esc(r.uri)}">Obsidian で開く</a></div>`;
+    } catch (e) {
+      toast(e.message, e.message.includes("設定") ? () => (location.hash = "#/settings") : null);
+    }
+  };
   await fileTabs($("#ft"), p.files.map((f) => ({ label: f.path, load: () => api(`/api/projects/${p.id}/file?path=${encodeURIComponent(f.path)}`) })));
 }
 
@@ -745,7 +807,8 @@ async function fileTabs(box, tabs, initial = 0) {
     const mdv = $("#mdv", box);
     try {
       current = { ...(await tabs[i].load()), label: tabs[i].label };
-      mdv.innerHTML = current.path?.endsWith(".json") ? `<pre><code>${esc(current.content)}</code></pre>` : md(current.content);
+      mdv.innerHTML = current.path?.endsWith(".json") ? `<pre><code>${esc(current.content)}</code></pre>` : md(current.linked || current.content);
+      if (current.source) mdv.insertAdjacentHTML("afterbegin", `<p class="meta srcline">⏱ 時刻を押すと元の動画のその場面が開きます · <a href="${esc(current.source)}" target="_blank" rel="noopener">元の動画</a></p>`);
       await hydrate(mdv);
     } catch (e) {
       current = null;

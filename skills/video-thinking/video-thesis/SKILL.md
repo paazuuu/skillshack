@@ -1,6 +1,6 @@
 ---
 name: video-thesis
-description: "Bilibili 動画の観点を思考スキルにし、発展させ、ユーザーのテーマに適用して論考と成果物で問題を解くまでの全工程を進める。Use when the user gives Bilibili video URL(s) together with a theme or problem, or asks to run the whole video-to-solution pipeline."
+description: "Bilibili・YouTube などの動画の観点を思考スキルにし、発展させ、ユーザーのテーマに適用して論考と成果物で問題を解くまでの全工程を進める。Use when the user gives video URL(s) (Bilibili, YouTube, ...) together with a theme or problem, or asks to run the whole video-to-solution pipeline."
 ---
 
 動画から問題解決までの流れを、各段階のスキルに渡しながら進める。各段階の終わりに**ユーザーの確認**という関門があり、関門を越えるまで次に進まない。前段の誤りは後段で増幅されるため。
@@ -11,6 +11,12 @@ URL ──bili-digest──▶ ダイジェスト ──lens-forge──▶ レ�
 テーマ ──frame-problem──▶ フレーム ──skill-usage──▶ 使い方 ──thesis──▶ 論考 + 成果物 ──blueprint──▶ 設計図
                          【関門: 問題と結果の形】                    【関門: 自己点検 → 提示】
 ```
+
+## 規則
+
+- URL が貼られたら、それだけで始める（目的の確認で止めない）。テーマが無ければ、観点の関門を越えた後に `frame-problem` で聞く。
+- 字幕が取れなかった動画を、メタデータや推測で埋めて先に進めない。その動画は止めて理由と入手方法を伝え、ほかの動画は進めてよい。
+- 最後の報告は短く: できたファイル、関門で決めたこと、残っている判断だけ。
 
 ## 手順
 

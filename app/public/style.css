@@ -183,3 +183,9 @@ table.models select { width: auto; min-width: 200px; }
 .badge.v-worked { background: var(--ok-soft); color: var(--ok); }
 .badge.v-partial { background: var(--warn-soft); color: var(--warn); }
 .badge.v-failed { background: var(--err-soft); color: var(--err); }
+
+/* video library, source links */
+.chips.small .chip { font-size: 11px; padding: 1px 8px; }
+.card.video .chips { margin-top: 8px; }
+.srcline { margin: 0 0 8px; font-size: 12px; }
+.md a[href*="t="] { font-variant-numeric: tabular-nums; }

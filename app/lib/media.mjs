@@ -72,7 +72,9 @@ export function startDownload(id, index, mode, onLog, onChange) {
     ? ["-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b", "--merge-output-format", "mp4"]
     : ["-f", "ba[ext=m4a]/ba/b"];
   const cookies = s.browser ? ["--cookies-from-browser", s.profile ? `${s.browser}:${s.profile}` : s.browser] : [];
-  const args = [...cmd.slice(1), ...cookies, ...format, "--no-playlist", "--newline", "--no-warnings",
+  // YouTube needs a JavaScript runtime for its challenges (as video-to-notes does): Node.js 22+ is this server.
+  const js = /(^|\.)youtube\.com|youtu\.be/.test(new URL(url, "https://x").hostname) ? ["--js-runtimes", `node:${process.execPath}`] : [];
+  const args = [...cmd.slice(1), ...cookies, ...js, ...format, "--no-playlist", "--newline", "--no-warnings",
     "-o", join(mediaDir(id), `${index}.%(ext)s`), url];
 
   setMedia(id, index, { status: "downloading", mode, progress: 0, error: null, source: "download" });
@@ -156,4 +158,19 @@ export function recoverDownloads() {
     }
   }
   return n;
+}
+
+/** After the digest is confirmed: the transcript is kept, the bulky media files are not (as video-to-notes does). */
+export function deleteMediaFiles(id) {
+  const p = getProject(id);
+  const removed = [];
+  for (const index of Object.keys(p.urls)) {
+    const file = mediaFor(id, index);
+    if (!file) continue;
+    const name = p.media?.[index]?.name || file.split("/").pop();
+    rmSync(file, { force: true });
+    setMedia(id, Number(index), { status: "deleted", name, deletedAt: new Date().toISOString() });
+    removed.push(name);
+  }
+  return removed;
 }

@@ -6,14 +6,16 @@ import { ROOT } from "./paths.mjs";
 
 const FILE = join(ROOT, "app", "settings.local.json");
 export const BROWSERS = ["chrome", "chromium", "edge", "brave", "firefox", "vivaldi", "opera", "safari", "whale"];
-export const WHISPER_MODELS = ["tiny", "base", "small", "medium", "large-v3"];
+export const WHISPER_MODELS = ["auto", "tiny", "base", "small", "medium", "large-v3"];
 export const MODELS = ["", "haiku", "sonnet", "opus"];
 /** Units that can get their own model: the six stages, the reviewer, learn, and every other tool. */
 export const MODEL_UNITS = ["digest", "lens", "frame", "usage", "thesis", "blueprint", "review", "learn", "tools"];
 /** A balanced preset: strong model where the thinking happens, a cheap one for formatting work. */
 export const MODEL_PRESET = { digest: "sonnet", lens: "opus", frame: "sonnet", usage: "haiku", thesis: "opus", blueprint: "sonnet", review: "opus", learn: "sonnet", tools: "sonnet" };
 const DEFAULTS = {
-  browser: "", profile: "", asr: false, whisperModel: "small", python: "python3",
+  browser: "", profile: "", asr: false, whisperModel: "auto", python: "python3",
+  obsidianVault: "",     // Obsidian Vault folder for the export
+  deleteMedia: true,     // delete video/audio files once the digest is confirmed
   models: {},            // unit -> "" (CLI default) | haiku | sonnet | opus
   sessionMode: "project", // project: continue one Claude session per project / stage: only within a stage's rounds / off
   maxChain: 4,           // start a fresh session after this many stages in one chain
@@ -45,6 +47,8 @@ export function saveSettings(patch) {
   if (Number.isInteger(patch.maxChain) && patch.maxChain >= 1 && patch.maxChain <= 20) s.maxChain = patch.maxChain;
   if (typeof patch.autoReview === "boolean") s.autoReview = patch.autoReview;
   if (typeof patch.reuseCache === "boolean") s.reuseCache = patch.reuseCache;
+  if (typeof patch.deleteMedia === "boolean") s.deleteMedia = patch.deleteMedia;
+  if (typeof patch.obsidianVault === "string") s.obsidianVault = patch.obsidianVault.trim().replace(/[\n\r]/g, "");
   writeFileSync(FILE, JSON.stringify(s, null, 2) + "\n");
   return s;
 }
@@ -92,6 +96,17 @@ export async function checkLogin() {
   }
 }
 
+/** This machine's Whisper recommendation, from the vendored video-to-notes (via the fetch script). */
+export function asrProfile() {
+  const { python, env } = fetchOptions();
+  const r = spawnSync(python, [SCRIPT, "--probe-asr"], { cwd: ROOT, env, encoding: "utf8", timeout: 20_000 });
+  try {
+    return JSON.parse(r.stdout.trim().split("\n").pop());
+  } catch {
+    return null;
+  }
+}
+
 export function checkEnv() {
   const { python } = getSettings();
   const py = (code) => spawnSync(python, ["-c", code], { encoding: "utf8", timeout: 20_000 });
@@ -109,6 +124,8 @@ export function checkEnv() {
     whisper: mod("openai_whisper") ? mod("openai_whisper") : null,
     ffmpeg: ff.status === 0 ? ff.stdout.split("\n")[0].split(" ")[2] : null,
     claude: claude.status === 0 ? claude.stdout.trim() : null,
+    mlxWhisper: mod("mlx_whisper"),
+    asr: asrProfile(),
     settingsFile: existsSync(FILE),
   };
 }
