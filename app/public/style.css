@@ -210,3 +210,4 @@ details.manual summary { cursor: pointer; color: var(--muted, #666); }
 .autolog { margin-top: 10px; }
 .autolog summary { cursor: pointer; }
 .autolog li { margin: 4px 0; overflow-wrap: anywhere; }
+.autobar .row, #newp .row { flex-wrap: wrap; }

@@ -16,7 +16,7 @@ import {
   getProject, saveProject, setStage, markDownstreamStale, projectDir, stageDir,
   uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects, listThemes,
 } from "./projects.mjs";
-import { AUTO_STAGES, decide, pickTheme } from "./autopilot.mjs";
+import { AUTO_BLUEPRINT, autoStages, decide, pickTheme } from "./autopilot.mjs";
 import { mockRun } from "./mock.mjs";
 import { fetchOptions, getSettings, modelFor, toolsReady } from "./settings.mjs";
 import { mediaFor, recoverDownloads, deleteMediaFiles } from "./media.mjs";
@@ -175,11 +175,12 @@ function setAuto(projectId, fields) {
   emit(projectId, "project");
 }
 
-/** Run by itself to the thesis, taking each recommendation (resuming keeps the list of decisions). */
-export function startAuto(projectId) {
+/** Run by itself to the thesis or the blueprint, taking each recommendation (resuming keeps the list of decisions). */
+export function startAuto(projectId, target) {
   const p = getProject(projectId);
-  if (AUTO_STAGES.every((k) => p.stages[k].status === "done")) throw Object.assign(new Error("論考まで完了しています"), { status: 409 });
-  setAuto(projectId, { on: true, waiting: null, ended: null, finished: false, costStart: p.costTotal || 0, decisions: p.auto?.decisions || [] });
+  const until = target === "blueprint" || (!target && p.auto?.until === "blueprint") ? "blueprint" : "thesis";
+  if (autoStages(until).every((k) => p.stages[k].status === "done")) throw Object.assign(new Error(`${stageOf(until).label}まで完了しています`), { status: 409 });
+  setAuto(projectId, { on: true, until, waiting: null, ended: null, finished: false, costStart: p.costTotal || 0, decisions: p.auto?.decisions || [] });
   advance(projectId);
 }
 
@@ -198,15 +199,16 @@ function advance(projectId) {
   const p = getProject(projectId);
   if (!p.auto?.on || running.has(projectId) || queue.some((j) => j.projectId === projectId)) return;
   const wait = (stage, reason) => setAuto(projectId, { waiting: { stage, reason } });
-  const stage = AUTO_STAGES.find((k) => p.stages[k].status !== "done");
-  if (!stage) return setAuto(projectId, { on: false, waiting: null, finished: true, ended: "論考まで完了しました" });
+  const { until } = p.auto;
+  const stage = autoStages(until).find((k) => p.stages[k].status !== "done");
+  if (!stage) return setAuto(projectId, { on: false, waiting: null, finished: true, ended: until === "blueprint" ? "設計図までできました。論考と設計図を確認してください" : "論考まで完了しました" });
   try {
     const st = p.stages[stage];
     if (st.status === "error") return wait(stage, st.error || "エラーで止まりました");
     const dir = stageDir(projectId, stage);
     let d = null;
     if (st.status === "needs-input") {
-      d = decide(stage, readJSON(join(dir, "questions.json"), {})?.questions, readJSON(join(dir, "history.json"), []).length);
+      d = decide(stage, readJSON(join(dir, "questions.json"), {})?.questions, readJSON(join(dir, "history.json"), []).length, until);
       if (d.final) return setAuto(projectId, { on: false, waiting: null, finished: true, ended: "論考ができました。内容を確認してください" });
       if (d.stop) return wait(stage, d.stop);
     }
@@ -225,7 +227,7 @@ function advance(projectId) {
       q.purpose = purpose; // before the start: the prompt is built from it
       saveProject(q);
     }
-    startFresh(projectId, stage);
+    startFresh(projectId, stage, stage === "blueprint" ? { request: AUTO_BLUEPRINT } : {});
     if (purpose) {
       takeDecisions(projectId, [{ stage, title: "テーマ（この動画の候補の先頭）", answer: purpose.theme }]);
     }

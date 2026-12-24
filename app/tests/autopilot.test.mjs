@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decide, pickTheme, MAX_ROUNDS } from "../lib/autopilot.mjs";
+import { autoStages, decide, pickTheme, MAX_ROUNDS } from "../lib/autopilot.mjs";
 
 const confirm = { id: "c", kind: "confirm", title: "確認" };
 
@@ -24,4 +24,11 @@ test("the theme comes from the video's candidates, never over the user's own", (
   assert.equal(pickTheme({ theme: "自分の" }, themes), null);
   assert.equal(pickTheme({ theme: "" }, []), null);
   assert.deepEqual(pickTheme({ theme: "", problem: "私の問題", usage: "", resultShape: [] }, themes), { theme: "A", problem: "私の問題", usage: "u", resultShape: ["x"] });
+});
+
+test("going on to the blueprint approves the thesis too; otherwise the thesis stays with the user", () => {
+  assert.equal(autoStages("blueprint").at(-1), "blueprint");
+  assert.equal(autoStages(undefined).at(-1), "thesis");
+  assert.deepEqual(decide("thesis", [confirm], 0, "blueprint").answers, { c: { accept: true } });
+  assert.equal(decide("thesis", [confirm], 0, undefined).final, true);
 });

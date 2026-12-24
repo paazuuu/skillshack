@@ -94,10 +94,11 @@ async function renderHome() {
       <div><label class="field">案件名</label><input type="text" name="title" placeholder="例: 現場の確認待ちを減らす"></div>
       <div class="row">
         <button class="btn primary" name="go" value="run">作成して解析を開始</button>
-        <button class="btn" name="go" value="auto">おまかせで論考まで</button>
+        <button class="btn" name="go" value="thesis">おまかせで論考まで</button>
+        <button class="btn" name="go" value="blueprint">おまかせで設計図まで</button>
         <button class="btn ghost" name="go" value="create">作成のみ</button>
       </div>
-      <p class="meta" style="margin:0"><b>おまかせ</b>: 確認の質問に推奨どおり答えながら、論考まで自動で進みます。テーマは動画に合わせて選び、最後にまとめて確認します。</p>
+      <p class="meta" style="margin:0"><b>おまかせ</b>: 確認の質問に推奨どおり答えながら、自動で進みます。テーマは動画に合わせて選び、最後にまとめて確認します。「設計図まで」では論考も自動で承認します。</p>
     </form>
   </section>
   <section>
@@ -114,7 +115,7 @@ async function renderHome() {
     try {
       const p = await api("/api/projects", { method: "POST", body: { title, urls } });
       if (go === "run") await api(`/api/projects/${p.id}/stages/digest/run`, { method: "POST", body: {} });
-      if (go === "auto") await api(`/api/projects/${p.id}/auto`, { method: "POST", body: { on: true } });
+      if (["thesis", "blueprint"].includes(go)) await api(`/api/projects/${p.id}/auto`, { method: "POST", body: { on: true, until: go } });
       location.hash = `#/p/${p.id}/${go === "create" ? "input" : "digest"}`;
     } catch (err) {
       toast(err.message);
@@ -263,11 +264,11 @@ async function renderProject(id, stepKey) {
     toast("案件名を保存しました");
   };
 
-  $("[data-auto]")?.addEventListener("click", async (e) => {
-    const on = e.currentTarget.dataset.auto === "on";
+  for (const b of $$("[data-auto]")) b.addEventListener("click", async () => {
+    const on = b.dataset.auto === "on";
     try {
       if (step.key === "frame") await savePurpose(p);
-      await api(`/api/projects/${p.id}/auto`, { method: "POST", body: { on } });
+      await api(`/api/projects/${p.id}/auto`, { method: "POST", body: { on, until: b.dataset.until } });
       state.dirty = false;
       reload();
     } catch (err) { toast(err.message); }
@@ -298,10 +299,19 @@ function autoBanner(p, here) {
   const next = STAGES.find((s) => p.stages[s.key].status !== "done")?.key;
   const busy = a.waiting && ["running", "queued"].includes(p.stages[a.waiting.stage]?.status); // being fixed right now
   if (a.on && a.waiting && !busy) return box("wait", `<span class="grow"><b>おまかせ: あなたの対応待ちです（${esc(label(a.waiting.stage))}）</b><br>${esc(a.waiting.reason)}<br><span class="meta">対応すると、続きは自動で進みます。</span></span>${link(a.waiting.stage, "対応する")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
-  if (a.on) return box("on", `<span class="grow"><b>おまかせで進行中</b>（いま: ${esc(label(next))}）<br><span class="meta">推奨どおりに承認しながら論考まで進みます。このページを離れても続きます。</span></span>${link(next, "今の段階を見る")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
-  if (a.finished) return box("fin", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b></span>${link("thesis", "論考を見る")}`);
-  if (p.stages.thesis.status === "done" || p.stages.thesis.status === "needs-input" || !(p.urls.length || p.uploads?.length)) return "";
-  return box("", `<span class="grow">${a.ended ? `<b>おまかせ: ${esc(a.ended)}</b><br>` : ""}<span class="meta">確認の質問に推奨どおり答えながら、論考まで自動で進めます。</span></span><button class="btn" data-auto="on">${a.ended ? "おまかせを再開" : "おまかせで論考まで進める"}</button>`);
+  if (a.on) return box("on", `<span class="grow"><b>おまかせで進行中</b>（いま: ${esc(label(next))}）<br><span class="meta">推奨どおりに承認しながら${a.until === "blueprint" ? "設計図" : "論考"}まで進みます。このページを離れても続きます。</span></span>${link(next, "今の段階を見る")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
+  const st = (k) => p.stages[k].status;
+  const start = (until, text) => `<button class="btn" data-auto="on" data-until="${until}">${text}</button>`;
+  // The thesis is there and no blueprint yet: one click goes on (and approves a thesis still waiting for it).
+  const draw = ["done", "needs-input"].includes(st("thesis")) && ["idle", "stale"].includes(st("blueprint"))
+    ? start("blueprint", st("thesis") === "done" ? "おまかせで設計図も作る" : "この論考を承認して設計図も作る") : "";
+  if (a.finished) return box("fin", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b></span>${link("thesis", "論考を見る")}${st("blueprint") === "done" ? link("blueprint", "設計図を見る") : ""}${draw}`);
+  if (st("blueprint") === "done" || !(p.urls.length || p.uploads?.length)) return "";
+  const why = a.ended ? `<b>おまかせ: ${esc(a.ended)}</b><br>` : "";
+  if (draw) return box("", `<span class="grow">${why}<span class="meta">論考をもとに、この案件に合った設計図を自動で作れます。</span></span>${draw}`);
+  if (["running", "queued"].includes(st("blueprint"))) return "";
+  const thesis = st("thesis") === "done" ? "" : start("thesis", "おまかせで論考まで");
+  return box("", `<span class="grow">${why}<span class="meta">確認の質問に推奨どおり答えながら、自動で進めます。</span></span>${thesis}${start("blueprint", "おまかせで設計図まで")}`);
 }
 
 function stepInfo(p, key) {

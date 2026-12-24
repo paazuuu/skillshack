@@ -135,7 +135,12 @@ const routes = [
   ["GET", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/log$/, (_, [id, st]) => readLog(id, st)],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/run$/, async (req, [id, st]) => (startFresh(id, st, await body(req)), { ok: true })],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/continue$/, async (req, [id, st]) => (enqueue(id, st, await body(req)), { ok: true })],
-  ["POST", /^\/api\/projects\/([\w-]+)\/auto$/, async (req, [id]) => ((await body(req)).on === false ? stopAuto(id) : startAuto(id), projectView(id))],
+  ["POST", /^\/api\/projects\/([\w-]+)\/auto$/, async (req, [id]) => {
+    const b = await body(req);
+    if (b.on === false) stopAuto(id);
+    else startAuto(id, b.until);
+    return projectView(id);
+  }],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/answers$/, async (req, [id, st]) => answer(id, st, (await body(req)).answers || {})],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/cancel$/, (_, [id, st]) => (cancel(id, st), { ok: true })],
   ["POST", /^\/api\/projects\/([\w-]+)\/media\/(\d+)\/download$/, async (req, [id, i]) => {
