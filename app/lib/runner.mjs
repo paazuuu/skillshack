@@ -6,7 +6,7 @@
 // stages of the same project) resume that session instead of starting cold.
 import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { ROOT } from "./paths.mjs";
@@ -16,7 +16,7 @@ import {
   getProject, saveProject, setStage, markDownstreamStale, projectDir, stageDir,
   uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects, listThemes,
 } from "./projects.mjs";
-import { AUTO_BLUEPRINT, autoStages, decide, pickTheme } from "./autopilot.mjs";
+import { AUTO_BLUEPRINT, CHECKED, MAX_REVISIONS, autoStages, checkStep, decide, pickTheme } from "./autopilot.mjs";
 import { mockRun } from "./mock.mjs";
 import { fetchOptions, getSettings, modelFor, toolsReady } from "./settings.mjs";
 import { mediaFor, recoverDownloads, deleteMediaFiles } from "./media.mjs";
@@ -154,6 +154,7 @@ export function answer(projectId, stage, answers) {
   // learn applies lens changes only after approval, so an approval there still needs a run.
   const needsRun = isTool(stage) && getProject(projectId).tools[stage]?.tool === "learn";
   if (onlyApprovals && !needsRun) {
+    if (getProject(projectId).auto?.on) acceptAsIs(projectId, stage);
     const result = readJSON(join(dir, "result.json"), {});
     writeJSON(join(dir, "result.json"), { ...result, status: "done" });
     setStage(projectId, stage, { status: "done", summary: result.summary || "承認しました" });
@@ -176,16 +177,82 @@ function setAuto(projectId, fields) {
 }
 
 /** Run by itself to the thesis or the blueprint, taking each recommendation (resuming keeps the list of decisions). */
-export function startAuto(projectId, target) {
+export function startAuto(projectId, target, { accept = false } = {}) {
   const p = getProject(projectId);
   const until = target === "blueprint" || (!target && p.auto?.until === "blueprint") ? "blueprint" : "thesis";
-  if (autoStages(until).every((k) => p.stages[k].status === "done")) throw Object.assign(new Error(`${stageOf(until).label}まで完了しています`), { status: 409 });
-  setAuto(projectId, { on: true, until, waiting: null, ended: null, finished: false, costStart: p.costTotal || 0, decisions: p.auto?.decisions || [] });
+  if (accept) acceptAsIs(projectId, "thesis"); // "go on with this thesis": the user has seen it
+  if (autoStages(until).every((k) => p.stages[k].status === "done") && !nextCheck(getProject(projectId), until)) throw Object.assign(new Error(`${stageOf(until).label}まで完了しています`), { status: 409 });
+  setAuto(projectId, { on: true, until, waiting: null, ended: null, finished: false, tried: {}, revisions: {}, costStart: p.costTotal || 0, decisions: p.auto?.decisions || [] });
   advance(projectId);
 }
 
 export function stopAuto(projectId) {
   setAuto(projectId, { on: false, waiting: null, ended: "手動に切り替えました" });
+}
+
+/** The document a review of this stage reads, and its fingerprint (null while there is none). */
+function checkTarget(p, stage) {
+  const target = stage === "thesis" ? "THESIS.md"
+    : (p.stages[stage].outputs || []).find((o) => o.startsWith("blueprints/"))
+      || readJSON(join(stageDir(p.id, stage), "extra.json"), {}).revise?.target;
+  return { target, hash: target ? hashOf(p.id, target) : null };
+}
+function hashOf(projectId, target) {
+  const f = join(projectDir(projectId), target);
+  return existsSync(f) ? createHash("sha256").update(readFileSync(f)).digest("hex").slice(0, 16) : null;
+}
+
+/** The user takes this version whatever the review said: it is not reviewed or revised again. */
+function acceptAsIs(projectId, stage) {
+  if (!CHECKED.includes(stage)) return;
+  const p = getProject(projectId);
+  setAuto(projectId, { accepted: { ...p.auto?.accepted, [stage]: checkTarget(p, stage).hash } });
+}
+
+/** The first finished document that still has to pass its review: { stage, target, hash, step }, or null. */
+function nextCheck(p, until) {
+  if (!getSettings().autoCheck) return null;
+  for (const stage of CHECKED.filter((k) => autoStages(until).includes(k))) {
+    const { status } = p.stages[stage];
+    const questions = status === "needs-input" ? readJSON(join(stageDir(p.id, stage), "questions.json"), {})?.questions : null;
+    const written = status === "done" || (questions?.length && questions.every((q) => q.kind === "confirm"));
+    if (!written) continue;
+    const { target, hash } = checkTarget(p, stage);
+    const step = checkStep({ hash, review: p.reviews?.[target], accepted: p.auto?.accepted?.[stage], tried: p.auto?.tried?.[stage], revisions: p.auto?.revisions?.[stage] });
+    if (step !== "ok") return { stage, target, hash, step };
+  }
+  return null;
+}
+
+const points = (r) => {
+  const v = Object.values(r?.scores || {}).map(Number).filter(Number.isFinite);
+  return v.length ? `（${v.reduce((a, b) => a + b, 0)}/${v.length * 5}）` : "";
+};
+
+/** Start the review, or the revision it asked for. */
+function runCheck(projectId, { stage, target, hash, step }) {
+  const p = getProject(projectId);
+  if (step === "review") {
+    setAuto(projectId, { tried: { ...p.auto.tried, [stage]: hash } });
+    startTool(projectId, "review", { target });
+    return log(projectId, stage, `🤖 おまかせ: 独立審査を開始します（${target}）`);
+  }
+  const n = (p.auto.revisions?.[stage] || 0) + 1;
+  const r = p.reviews[target];
+  setAuto(projectId, { revisions: { ...p.auto.revisions, [stage]: n } });
+  startFresh(projectId, stage, { revise: { file: r.file, target, findings: step.revise, note: "" } });
+  takeDecisions(projectId, [{ stage, title: `独立審査で要改訂${points(r)}`, answer: `指摘 ${step.revise.length} 件を反映して改訂（${n} 回目）` }]);
+}
+
+function finishAuto(projectId, until) {
+  const p = getProject(projectId);
+  const left = autoStages(until).filter((k) => CHECKED.includes(k)).some((k) => {
+    const { target, hash } = checkTarget(p, k);
+    const r = p.reviews?.[target];
+    return r && r.hash === hash && r.verdict !== "pass";
+  });
+  const what = until === "blueprint" ? "設計図までできました。論考と設計図" : "論考ができました。内容";
+  setAuto(projectId, { on: false, waiting: null, finished: true, ended: `${what}を確認してください${left ? "（独立審査の指摘が残っています）" : ""}` });
 }
 
 function takeDecisions(projectId, taken) {
@@ -194,27 +261,43 @@ function takeDecisions(projectId, taken) {
   for (const t of taken) log(projectId, t.stage, `🤖 おまかせ: ${t.title} → ${t.answer.replace(/\s+/g, " ").slice(0, 120)}`);
 }
 
+function overBudget(projectId, p) {
+  const limit = getSettings().autoBudget;
+  if ((p.costTotal || 0) - (p.auto.costStart || 0) < limit) return false;
+  setAuto(projectId, { on: false, waiting: null, ended: `費用が上限（$${limit}）に達したため止めました` });
+  return true;
+}
+
 /** Take the next automatic step, if any. Called whenever a project's run ends or a question is answered. */
 function advance(projectId) {
   const p = getProject(projectId);
   if (!p.auto?.on || running.has(projectId) || queue.some((j) => j.projectId === projectId)) return;
-  const wait = (stage, reason) => setAuto(projectId, { waiting: { stage, reason } });
+  const wait = (stage, reason, more) => setAuto(projectId, { waiting: { stage, reason, ...more } });
   const { until } = p.auto;
   const stage = autoStages(until).find((k) => p.stages[k].status !== "done");
-  if (!stage) return setAuto(projectId, { on: false, waiting: null, finished: true, ended: until === "blueprint" ? "設計図までできました。論考と設計図を確認してください" : "論考まで完了しました" });
   try {
-    const st = p.stages[stage];
+    const check = nextCheck(p, until);
+    if (check?.step === "failed") return wait(check.stage, "独立審査が完了しませんでした。もう一度審査するか、このまま進めるかを選んでください", { review: true });
+    if (check?.step === "left" && check.stage === "thesis" && until === "blueprint") {
+      return wait("thesis", `${MAX_REVISIONS} 回まで改訂しましたが、独立審査の指摘が残っています。設計図に進む前に論考を確認してください`, { review: true });
+    }
+    const left = check?.step === "left"; // the user reads it now, with the findings beside it
+    if (!stage && (!check || left)) return finishAuto(projectId, until);
+    const st = stage && p.stages[stage];
+    if (check && !left) {
+      if (overBudget(projectId, p)) return;
+      if (p.auto.waiting) setAuto(projectId, { waiting: null });
+      return runCheck(projectId, check);
+    }
     if (st.status === "error") return wait(stage, st.error || "エラーで止まりました");
     const dir = stageDir(projectId, stage);
     let d = null;
     if (st.status === "needs-input") {
       d = decide(stage, readJSON(join(dir, "questions.json"), {})?.questions, readJSON(join(dir, "history.json"), []).length, until);
-      if (d.final) return setAuto(projectId, { on: false, waiting: null, finished: true, ended: "論考ができました。内容を確認してください" });
+      if (d.final) return finishAuto(projectId, until);
       if (d.stop) return wait(stage, d.stop);
     }
-    const spent = (p.costTotal || 0) - (p.auto.costStart || 0);
-    const limit = getSettings().autoBudget;
-    if (spent >= limit) return setAuto(projectId, { on: false, waiting: null, ended: `費用が上限（$${limit}）に達したため止めました` });
+    if (overBudget(projectId, p)) return;
     if (p.auto.waiting) setAuto(projectId, { waiting: null });
     if (d) {
       takeDecisions(projectId, d.taken);
@@ -232,7 +315,7 @@ function advance(projectId) {
       takeDecisions(projectId, [{ stage, title: "テーマ（この動画の候補の先頭）", answer: purpose.theme }]);
     }
   } catch (e) {
-    wait(stage, e.message);
+    wait(stage || until, e.message);
   }
 }
 
@@ -444,15 +527,16 @@ function afterDone(projectId, stage, result) {
   }
   if (isTool(stage) && result.review) {
     const r = result.review;
-    const target = String(r.target || p.tools[stage].input?.target || "THESIS.md").replace(`projects/${projectId}/`, "");
+    const target = String(p.tools[stage].input?.target || r.target || "THESIS.md").replace(`projects/${projectId}/`, "");
     p.reviews ||= {};
-    p.reviews[target] = { ...r, target, runKey: stage, at: new Date().toISOString() };
+    p.reviews[target] = { ...r, target, hash: hashOf(projectId, target), runKey: stage, at: new Date().toISOString() };
     saveProject(p);
   }
   const isRevision = !!readJSON(join(stageDir(projectId, stage), "extra.json"), {}).revise;
-  if (getSettings().autoReview && (stage === "thesis" || stage === "blueprint")) {
+  const checkedByAuto = p.auto?.on && getSettings().autoCheck; // advance() starts that review itself
+  if (getSettings().autoReview && !checkedByAuto && (stage === "thesis" || stage === "blueprint")) {
     const target = stage === "thesis" ? "THESIS.md" : (result.outputs || []).find((o) => o.startsWith("blueprints/"));
-    if (target) {
+    if (target && p.reviews?.[target]?.hash !== hashOf(projectId, target)) {
       log(projectId, stage, `🧑‍⚖️ 自動審査を開始します: ${target}${isRevision ? "（改訂後の再審査）" : ""}`);
       startTool(projectId, "review", { target });
     }

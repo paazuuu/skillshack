@@ -268,7 +268,7 @@ async function renderProject(id, stepKey) {
     const on = b.dataset.auto === "on";
     try {
       if (step.key === "frame") await savePurpose(p);
-      await api(`/api/projects/${p.id}/auto`, { method: "POST", body: { on, until: b.dataset.until } });
+      await api(`/api/projects/${p.id}/auto`, { method: "POST", body: { on, until: b.dataset.until, accept: "accept" in b.dataset } });
       state.dirty = false;
       reload();
     } catch (err) { toast(err.message); }
@@ -287,6 +287,8 @@ async function renderProject(id, stepKey) {
   await loadLog(p.id, step.key);
 }
 
+const CHECKED_FILES = (p) => ["THESIS.md", ...(p.stages.blueprint.outputs || []).filter((o) => o.startsWith("blueprints/"))];
+
 /** おまかせモード: start it, watch it, and afterwards see what it decided. */
 function autoBanner(p, here) {
   const a = p.auto || {};
@@ -297,18 +299,23 @@ function autoBanner(p, here) {
     <p class="meta" style="margin:0">違うものがあれば、その段階を「再実行」して直せます（後の段階も作り直しになります）。</p></details>` : "";
   const box = (cls, body) => `<div class="panel autobar ${cls}"><div class="row">${body}</div>${list}</div>`;
   const next = STAGES.find((s) => p.stages[s.key].status !== "done")?.key;
-  const busy = a.waiting && ["running", "queued"].includes(p.stages[a.waiting.stage]?.status); // being fixed right now
-  if (a.on && a.waiting && !busy) return box("wait", `<span class="grow"><b>おまかせ: あなたの対応待ちです（${esc(label(a.waiting.stage))}）</b><br>${esc(a.waiting.reason)}<br><span class="meta">対応すると、続きは自動で進みます。</span></span>${link(a.waiting.stage, "対応する")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
-  if (a.on) return box("on", `<span class="grow"><b>おまかせで進行中</b>（いま: ${esc(label(next))}）<br><span class="meta">推奨どおりに承認しながら${a.until === "blueprint" ? "設計図" : "論考"}まで進みます。このページを離れても続きます。</span></span>${link(next, "今の段階を見る")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
+  const active = (s) => ["running", "queued"].includes(s?.status);
+  const reviewing = toolRuns(p).find((r) => r.tool === "review" && active(r));
+  const busy = a.waiting && (reviewing || active(p.stages[a.waiting.stage])); // being fixed right now
+  const reviewed = CHECKED_FILES(p).map((f) => p.reviews?.[f] && `${esc(f)} ${verdictBadge(p.reviews[f])}`).filter(Boolean).join("　");
+  if (a.on && a.waiting && !busy) return box("wait", `<span class="grow"><b>おまかせ: あなたの対応待ちです（${esc(label(a.waiting.stage))}）</b><br>${esc(a.waiting.reason)}<br><span class="meta">対応すると、続きは自動で進みます。</span></span>${link(a.waiting.stage, "対応する")}${a.waiting.review && a.waiting.stage === "thesis" ? `<button class="btn" data-auto="on" data-until="${a.until}" data-accept>この論考のまま進める</button>` : ""}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
+  if (a.on) return box("on", `<span class="grow"><b>おまかせで進行中</b>（いま: ${reviewing ? `独立審査 — ${esc(reviewing.input?.target)}` : esc(label(next || a.until))}）<br><span class="meta">推奨どおりに承認しながら${a.until === "blueprint" ? "設計図" : "論考"}まで進みます。このページを離れても続きます。</span></span>${link(next, "今の段階を見る")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
   const st = (k) => p.stages[k].status;
-  const start = (until, text) => `<button class="btn" data-auto="on" data-until="${until}">${text}</button>`;
+  const start = (until, text, accept) => `<button class="btn" data-auto="on" data-until="${until}" ${accept ? "data-accept" : ""}>${text}</button>`;
   // The thesis is there and no blueprint yet: one click goes on (and approves a thesis still waiting for it).
   const draw = ["done", "needs-input"].includes(st("thesis")) && ["idle", "stale"].includes(st("blueprint"))
-    ? start("blueprint", st("thesis") === "done" ? "おまかせで設計図も作る" : "この論考を承認して設計図も作る") : "";
-  if (a.finished) return box("fin", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b></span>${link("thesis", "論考を見る")}${st("blueprint") === "done" ? link("blueprint", "設計図を見る") : ""}${draw}`);
+    ? start("blueprint", st("thesis") === "done" ? "おまかせで設計図も作る" : "この論考を承認して設計図も作る", true) : "";
+  const resume = a.ended && !a.finished ? start(a.until, "おまかせを再開") : "";
+  if (a.finished) return box("fin", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b>${reviewed ? `<br><span class="meta">独立審査: ${reviewed}</span>` : ""}</span>${link("thesis", "論考を見る")}${st("blueprint") === "done" ? link("blueprint", "設計図を見る") : ""}${draw}`);
+  if (resume && st("thesis") === "done" && st("blueprint") === "done") return box("", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b></span>${resume}`);
   if (st("blueprint") === "done" || !(p.urls.length || p.uploads?.length)) return "";
   const why = a.ended ? `<b>おまかせ: ${esc(a.ended)}</b><br>` : "";
-  if (draw) return box("", `<span class="grow">${why}<span class="meta">論考をもとに、この案件に合った設計図を自動で作れます。</span></span>${draw}`);
+  if (draw) return box("", `<span class="grow">${why}<span class="meta">論考をもとに、この案件に合った設計図を自動で作れます。</span></span>${st("thesis") === "done" && a.until !== "blueprint" ? "" : resume}${draw}`);
   if (["running", "queued"].includes(st("blueprint"))) return "";
   const thesis = st("thesis") === "done" ? "" : start("thesis", "おまかせで論考まで");
   return box("", `<span class="grow">${why}<span class="meta">確認の質問に推奨どおり答えながら、自動で進めます。</span></span>${thesis}${start("blueprint", "おまかせで設計図まで")}`);

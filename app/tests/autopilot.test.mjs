@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoStages, decide, pickTheme, MAX_ROUNDS } from "../lib/autopilot.mjs";
+import { MAX_REVISIONS, autoStages, checkStep, decide, pickTheme, MAX_ROUNDS } from "../lib/autopilot.mjs";
 
 const confirm = { id: "c", kind: "confirm", title: "確認" };
 
@@ -31,4 +31,17 @@ test("going on to the blueprint approves the thesis too; otherwise the thesis st
   assert.equal(autoStages(undefined).at(-1), "thesis");
   assert.deepEqual(decide("thesis", [confirm], 0, "blueprint").answers, { c: { accept: true } });
   assert.equal(decide("thesis", [confirm], 0, undefined).final, true);
+});
+
+test("a document is reviewed once per version, revised when it fails, and handed over when that does not help", () => {
+  const bad = { hash: "v1", verdict: "revise", findings: [{ severity: "軽" }, { severity: "重大" }] };
+  assert.equal(checkStep({ hash: null }), "ok");
+  assert.equal(checkStep({ hash: "v1" }), "review");
+  assert.equal(checkStep({ hash: "v1", tried: "v1" }), "failed");
+  assert.equal(checkStep({ hash: "v1", review: { hash: "v1", verdict: "pass" } }), "ok");
+  assert.equal(checkStep({ hash: "v2", review: { hash: "v1", verdict: "pass" }, tried: "v1" }), "review");
+  assert.deepEqual(checkStep({ hash: "v1", review: bad }).revise, [{ severity: "重大" }]);
+  assert.equal(checkStep({ hash: "v1", review: bad, revisions: MAX_REVISIONS }), "left");
+  assert.equal(checkStep({ hash: "v1", review: { hash: "v1", verdict: "revise" } }), "left");
+  assert.equal(checkStep({ hash: "v1", review: bad, accepted: "v1" }), "ok");
 });

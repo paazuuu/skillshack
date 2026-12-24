@@ -138,7 +138,7 @@ const routes = [
   ["POST", /^\/api\/projects\/([\w-]+)\/auto$/, async (req, [id]) => {
     const b = await body(req);
     if (b.on === false) stopAuto(id);
-    else startAuto(id, b.until);
+    else startAuto(id, b.until, { accept: b.accept === true });
     return projectView(id);
   }],
   ["POST", /^\/api\/projects\/([\w-]+)\/stages\/([\w-]+)\/answers$/, async (req, [id, st]) => answer(id, st, (await body(req)).answers || {})],

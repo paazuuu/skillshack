@@ -166,7 +166,7 @@ async function mockReview(p, run, { dir, done, step }) {
   await step(`🔧 Read ${target}`);
   await step("🔧 Read FRAME.md");
   const text = existsSync(join(dir, target)) ? readFileSync(join(dir, target), "utf8") : "";
-  const revised = text.includes("改訂履歴");
+  const revised = text.includes("改訂履歴") && process.env.SKILLSHACK_MOCK_REVIEW !== "revise"; // tests: a review that never passes
   const scores = Object.fromEntries(AXES.map((a, i) => [a, revised ? 4 : [4, 3, 2, 3, 2][i]]));
   const findings = revised
     ? [{ severity: "軽", section: "§要旨", issue: "要旨が長い", fix: "3 文に縮める" }]

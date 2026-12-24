@@ -37,3 +37,22 @@ export function pickTheme(purpose, themes) {
     resultShape: purpose?.resultShape?.length ? purpose.resultShape : t.resultShape,
   };
 }
+
+/** Stages whose document an independent reviewer checks, and how often a failed one is revised. */
+export const CHECKED = ["thesis", "blueprint"];
+export const MAX_REVISIONS = 2;
+
+/**
+ * What the review of a document asks for next. `hash` is the document as it is now, so an edit or a
+ * revision calls for a new review and an unchanged one is never reviewed twice.
+ * → "ok" | "review" | "failed" (a review ran but gave no result) | "left" (findings remain) | { revise: findings }
+ */
+export function checkStep({ hash, review, accepted, tried, revisions = 0 }) {
+  if (!hash || accepted === hash) return "ok";
+  if (review?.hash !== hash) return tried === hash ? "failed" : "review";
+  if (review.verdict === "pass") return "ok";
+  const all = review.findings || [];
+  const heavy = all.filter((f) => f.severity !== "軽");
+  const picked = heavy.length ? heavy : all;
+  return picked.length && revisions < MAX_REVISIONS ? { revise: picked } : "left";
+}
