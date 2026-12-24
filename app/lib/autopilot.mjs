@@ -56,3 +56,11 @@ export function checkStep({ hash, review, accepted, tried, revisions = 0 }) {
   const picked = heavy.length ? heavy : all;
   return picked.length && revisions < MAX_REVISIONS ? { revise: picked } : "left";
 }
+
+/** After an automatic run, results the user has recorded since the last check are checked by themselves. */
+export function shouldLearn(auto, outcomes, runs) {
+  if (!auto?.finished || auto.on) return false;
+  // One lens proposal at a time: the user answers it before the next check.
+  if (runs.some((r) => r.tool === "learn" && ["queued", "running", "needs-input"].includes(r.status))) return false;
+  return outcomes.some((o) => (o.createdAt || "") > (auto.learnedAt || ""));
+}

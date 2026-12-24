@@ -107,6 +107,10 @@ export async function mockRun(p, stage, extra, log) {
     writeFileSync(join(dir, "APPLY.md"), `${DEMO}# 適用ログ\n`);
     writeFileSync(join(dir, "THESIS.md"), `${DEMO}# 検証の外部化による停滞の解消\n\n## 要旨\n（デモ）\n\n## 3. 中心命題\n> 停滞の原因は作業量ではなく確認待ちである。\n\n## 7. 実現可能な用法\n| 段階 | 誰が | いつ | 何をする |\n|---|---|---|---|\n| 最初の一歩 | 担当者 | 24h 以内 | 確認待ちの一覧を作る |\n`);
     writeFileSync(join(dir, "deliverable", "checklist.md"), `${DEMO}# チェックリスト\n- [ ] 確認待ちの一覧を作る\n`);
+    writeFileSync(join(dir, "trials.json"), JSON.stringify({ trials: [
+      { title: "確認待ちの一覧を作る", action: "（デモ）担当者が、確認待ちを 1 枚の一覧にする", when: "今日", hypothesis: "停滞の半分以上が確認待ちである", metric: "停滞の件数と、そのうち確認待ちの件数", stop: "確認待ちが 2 割未満なら命題を見直す" },
+      { title: "朝会で一覧を見る", action: "（デモ）朝会で 5 分だけ一覧を見る", when: "2 週間", hypothesis: "停滞が週 2 件減る", metric: "週ごとの停滞件数" },
+    ] }));
     if (round === 0) {
       return ask([{ id: "t1", kind: "confirm", title: "中心命題の確認", body: "> 停滞の原因は作業量ではなく確認待ちである。\n\n**動画からの差分**: 動画は検証の重要性まで。本稿は外部化の手順を加える。\n\n**最初の一歩**: 確認待ちの一覧を作る", recommendation: "この論考で確定" }],
         "論考と成果物を作成しました。", ["THESIS.md", "APPLY.md", "deliverable/checklist.md"]);

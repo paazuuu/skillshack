@@ -6,9 +6,9 @@ import { ROOT, PUBLIC, LENSES, within } from "./lib/paths.mjs";
 import { STAGES } from "./lib/stages.mjs";
 import { listThemes,
   listProjects, createProject, getProject, updateProject, listFiles, readProjectFile,
-  saveUpload, stageDir, readJSON, projectDir, listOutcomes, addOutcome, deleteOutcome, VERDICTS,
+  saveUpload, stageDir, readJSON, projectDir, listOutcomes, listTrials, addOutcome, deleteOutcome, VERDICTS,
 } from "./lib/projects.mjs";
-import { startAuto, stopAuto, events, status, startFresh, enqueue, cancel, answer, readLog, startTool, logLine, recover, shutdown } from "./lib/runner.mjs";
+import { recorded, startAuto, stopAuto, events, status, startFresh, enqueue, cancel, answer, readLog, startTool, logLine, recover, shutdown } from "./lib/runner.mjs";
 import { TOOLS } from "./lib/tools.mjs";
 import { saveMediaUpload, startDownload, cancelDownload, mediaFor, mediaInfo, removeRow } from "./lib/media.mjs";
 import { createReadStream } from "node:fs";
@@ -63,7 +63,7 @@ function projectView(id) {
   const media = Object.fromEntries(p.urls.map((_, i) => [i, mediaInfo(id, i)]));
   const cost = [...Object.values(p.stages), ...Object.values(p.tools || {})].reduce((s, u) => s + (u?.cost || 0), 0);
   return {
-    themes: listThemes(id), ...p, stages, tools, files: listFiles(id), uploads, media, outcomes: listOutcomes(id), reviews: p.reviews || {}, cost };
+    themes: listThemes(id), trials: listTrials(id), ...p, stages, tools, files: listFiles(id), uploads, media, outcomes: listOutcomes(id), reviews: p.reviews || {}, cost };
 }
 
 function costSummary() {
@@ -95,8 +95,10 @@ const routes = [
   ["GET", /^\/api\/projects\/([\w-]+)\/outcomes$/, (_, [id]) => ({ outcomes: listOutcomes(id), verdicts: VERDICTS })],
   ["POST", /^\/api\/projects\/([\w-]+)\/outcomes$/, async (req, [id]) => {
     const o = addOutcome(id, await body(req));
+    recorded(id);
     events.emit("event", { projectId: id, type: "project" });
-    return o;
+    const checking = Object.values(getProject(id).tools || {}).some((r) => r.tool === "learn" && ["queued", "running"].includes(r.status));
+    return { ...o, checking };
   }],
   ["DELETE", /^\/api\/projects\/([\w-]+)\/outcomes\/(o-\d+)$/, (_, [id, oid]) => {
     deleteOutcome(id, oid);

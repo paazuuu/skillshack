@@ -57,6 +57,7 @@ const SPECIAL = {
   learn: (dir, p) => [
     `実行記録: \`${dir}/outcomes.json\`（読みやすい写し: OUTCOMES.md）。この案件のレンズ: ${(p.lenses || []).map((l) => `\`skills/lenses/${l}/\``).join(", ") || "（なし）"}`,
     `出力: \`${dir}/LEARNING.md\`（上に追記）、各レンズの \`EVIDENCE.md\`（追記のみ）、\`result.json\` の \`recommendations\`（navigator と同じ形式、最大 3）。`,
+    `未確定の命題は、次に試すことを \`${dir}/trials.json\` に追加する（\`thesis\` スキルの「試すこと」の形式。既存の項目は消さない・題を変えない。結果は書かない）。`,
     "レンズの SKILL.md・EXTENSIONS.md の変更案は confirm で示し、承認されたもの（history.json で accept: true）だけを適用する。",
   ].join("\n"),
   navigator: (dir) => `出力: \`${dir}/NAVI.md\` と、\`result.json\` の \`recommendations\`（navigator スキルの形式）。質問は不要。`,

@@ -14,9 +14,9 @@ import { buildPrompt, continuePrompt, stageOf } from "./stages.mjs";
 import { buildToolPrompt, toolOf } from "./tools.mjs";
 import {
   getProject, saveProject, setStage, markDownstreamStale, projectDir, stageDir,
-  uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects, listThemes,
+  uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects, listThemes, listOutcomes,
 } from "./projects.mjs";
-import { AUTO_BLUEPRINT, CHECKED, MAX_REVISIONS, autoStages, checkStep, decide, pickTheme } from "./autopilot.mjs";
+import { AUTO_BLUEPRINT, CHECKED, MAX_REVISIONS, autoStages, checkStep, decide, pickTheme, shouldLearn } from "./autopilot.mjs";
 import { mockRun } from "./mock.mjs";
 import { fetchOptions, getSettings, modelFor, toolsReady } from "./settings.mjs";
 import { mediaFor, recoverDownloads, deleteMediaFiles } from "./media.mjs";
@@ -120,6 +120,7 @@ export function startFresh(projectId, stage, extra = {}) {
 /** Start a mattpocock (or own) tool run for a project. */
 export function startTool(projectId, tool, input = {}) {
   if (!toolOf(tool)) throw Object.assign(new Error("unknown tool"), { status: 400 });
+  if (tool === "learn" && getProject(projectId).auto) setAuto(projectId, { learnedAt: new Date().toISOString() });
   const run = createToolRun(projectId, tool, input);
   enqueue(projectId, run.key, {});
   return run;
@@ -253,7 +254,19 @@ function finishAuto(projectId, until) {
   });
   const what = until === "blueprint" ? "設計図までできました。論考と設計図" : "論考ができました。内容";
   setAuto(projectId, { on: false, waiting: null, finished: true, ended: `${what}を確認してください${left ? "（独立審査の指摘が残っています）" : ""}` });
+  learnFromRecords(projectId); // recorded while it was still running
 }
+
+/** Check newly recorded results. Changes to a lens stay a question to the user: lenses are shared by all projects. */
+function learnFromRecords(projectId) {
+  const p = getProject(projectId);
+  if (!getSettings().autoLearn || !shouldLearn(p.auto, listOutcomes(projectId), Object.values(p.tools || {}))) return;
+  const run = startTool(projectId, "learn");
+  log(projectId, run.key, "🤖 おまかせ: 記録された結果の検証を開始します");
+}
+
+/** A result was recorded: go on by itself when this is an automatic project. */
+export const recorded = (projectId) => advance(projectId);
 
 function takeDecisions(projectId, taken) {
   const at = new Date().toISOString();
@@ -271,7 +284,8 @@ function overBudget(projectId, p) {
 /** Take the next automatic step, if any. Called whenever a project's run ends or a question is answered. */
 function advance(projectId) {
   const p = getProject(projectId);
-  if (!p.auto?.on || running.has(projectId) || queue.some((j) => j.projectId === projectId)) return;
+  if (!p.auto || running.has(projectId) || queue.some((j) => j.projectId === projectId)) return;
+  if (!p.auto.on) return learnFromRecords(projectId);
   const wait = (stage, reason, more) => setAuto(projectId, { waiting: { stage, reason, ...more } });
   const { until } = p.auto;
   const stage = autoStages(until).find((k) => p.stages[k].status !== "done");
@@ -350,7 +364,7 @@ export function recover() {
   }
   const downloads = recoverDownloads();
   pump();
-  for (const p of listProjects()) if (p.auto?.on) advance(p.id);
+  for (const p of listProjects()) if (p.auto) advance(p.id);
   return { jobs: jobs.length, downloads };
 }
 

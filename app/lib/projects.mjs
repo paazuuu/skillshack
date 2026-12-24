@@ -133,6 +133,15 @@ export function cleanThemes(raw) {
 /** Theme candidates made with the lens, from this project's own videos. */
 export const listThemes = (id) => cleanThemes(readJSON(join(projectDir(id), "themes.json"), {}));
 
+/** trials.json: what to try and what to watch, written with the thesis. A plan only, never a result. */
+export function cleanTrials(raw) {
+  const text = (v) => (typeof v === "string" ? v.trim() : "");
+  return (Array.isArray(raw?.trials) ? raw.trials : []).filter((t) => text(t?.title) && text(t?.action)).slice(0, 8).map((t) => ({
+    title: text(t.title), action: text(t.action), when: text(t.when), hypothesis: text(t.hypothesis), metric: text(t.metric), stop: text(t.stop),
+  }));
+}
+export const listTrials = (id) => cleanTrials(readJSON(join(projectDir(id), "trials.json"), {}));
+
 export function listFiles(id) {
   const base = projectDir(id);
   const out = [];
@@ -172,6 +181,7 @@ function saveOutcomes(id, list) {
   const md = [`# 実行記録: ${p.title}`, "", "> UI の「実行・検証」で記録。`learn` スキルがこれを論考の命題と突き合わせる。", ""];
   for (const o of list) {
     md.push(`## ${o.id} — ${o.date} ${VERDICTS[o.verdict] || ""}`, "", `- **やったこと**: ${o.action}`);
+    if (o.trial) md.push(`- **予定していた試行**: ${o.trial}`);
     if (o.hypothesis) md.push(`- **確かめたかった命題・予測**: ${o.hypothesis}`);
     md.push(`- **結果**: ${o.result}`);
     if (o.metric) md.push(`- **指標**: ${o.metric}`);
@@ -197,6 +207,7 @@ export function addOutcome(id, o) {
     action, result,
     hypothesis: clean(o.hypothesis), metric: clean(o.metric, 500), notes: clean(o.notes),
     verdict: VERDICTS[o.verdict] ? o.verdict : "unknown",
+    ...(clean(o.trial, 300) ? { trial: clean(o.trial, 300) } : {}), // title of the planned trial it answers
     createdAt: now(),
   };
   list.push(item);

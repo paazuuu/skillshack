@@ -23,6 +23,7 @@ const DEFAULTS = {
   sessionMode: "project", // project: continue one Claude session per project / stage: only within a stage's rounds / off
   maxChain: 4,           // start a fresh session after this many stages in one chain
   autoCheck: true,       // おまかせモード has the thesis and blueprint reviewed, and revised when they fail
+  autoLearn: true,       // after an automatic run, recorded results are checked by themselves
   autoBudget: 10,        // おまかせモード stops once it has spent this much (USD, estimated)
   autoReview: false,     // review THESIS.md / new blueprints automatically when they are done
   reuseCache: true,      // reuse transcripts and digests of the same video across projects
@@ -54,6 +55,7 @@ export function saveSettings(patch) {
   if (["project", "stage", "off"].includes(patch.sessionMode)) s.sessionMode = patch.sessionMode;
   if (Number.isInteger(patch.maxChain) && patch.maxChain >= 1 && patch.maxChain <= 20) s.maxChain = patch.maxChain;
   if (typeof patch.autoCheck === "boolean") s.autoCheck = patch.autoCheck;
+  if (typeof patch.autoLearn === "boolean") s.autoLearn = patch.autoLearn;
   if (Number.isFinite(patch.autoBudget) && patch.autoBudget > 0 && patch.autoBudget <= 1000) s.autoBudget = patch.autoBudget;
   if (typeof patch.autoReview === "boolean") s.autoReview = patch.autoReview;
   if (typeof patch.reuseCache === "boolean") s.reuseCache = patch.reuseCache;

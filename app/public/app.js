@@ -287,6 +287,16 @@ async function renderProject(id, stepKey) {
   await loadLog(p.id, step.key);
 }
 
+/** The part after the thesis: what to try, and what became of the results. */
+function learnState(p) {
+  const learn = toolRuns(p).find((r) => r.tool === "learn");
+  if (learn?.status === "needs-input") return "実行・検証: スキルへの変更案があなたの承認待ちです";
+  if (["running", "queued"].includes(learn?.status)) return "実行・検証: 記録された結果を検証中です";
+  if (learn?.status === "error") return "実行・検証: 検証がエラーで止まりました";
+  const n = (p.outcomes || []).length, left = (p.trials || []).filter((t) => !trialDone(p, t)).length;
+  return `実行・検証: 記録 ${n} 件${left ? `・まだ試していないこと ${left} 件` : ""}`;
+}
+
 const CHECKED_FILES = (p) => ["THESIS.md", ...(p.stages.blueprint.outputs || []).filter((o) => o.startsWith("blueprints/"))];
 
 /** おまかせモード: start it, watch it, and afterwards see what it decided. */
@@ -311,7 +321,7 @@ function autoBanner(p, here) {
   const draw = ["done", "needs-input"].includes(st("thesis")) && ["idle", "stale"].includes(st("blueprint"))
     ? start("blueprint", st("thesis") === "done" ? "おまかせで設計図も作る" : "この論考を承認して設計図も作る", true) : "";
   const resume = a.ended && !a.finished ? start(a.until, "おまかせを再開") : "";
-  if (a.finished) return box("fin", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b>${reviewed ? `<br><span class="meta">独立審査: ${reviewed}</span>` : ""}</span>${link("thesis", "論考を見る")}${st("blueprint") === "done" ? link("blueprint", "設計図を見る") : ""}${draw}`);
+  if (a.finished) return box("fin", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b>${reviewed ? `<br><span class="meta">独立審査: ${reviewed}</span>` : ""}<br><span class="meta">${learnState(p)}</span></span>${link("outcomes", "試して結果を記録")}${link("thesis", "論考を見る")}${st("blueprint") === "done" ? link("blueprint", "設計図を見る") : ""}${draw}`);
   if (resume && st("thesis") === "done" && st("blueprint") === "done") return box("", `<span class="grow"><b>おまかせ: ${esc(a.ended)}</b></span>${resume}`);
   if (st("blueprint") === "done" || !(p.urls.length || p.uploads?.length)) return "";
   const why = a.ended ? `<b>おまかせ: ${esc(a.ended)}</b><br>` : "";
@@ -779,6 +789,23 @@ function renderReview(box, p, stage, target, choices = null) {
 // ------------------------------------------------------------- outcomes --
 const VERDICT_LABEL = { worked: "うまくいった", partial: "部分的", failed: "うまくいかなかった", unknown: "まだ分からない" };
 
+/** What to try next, from the thesis. A click fills the plan into the form; the result is always the user's own. */
+const trialDone = (p, t) => (p.outcomes || []).filter((o) => o.trial === t.title).length;
+function trialList(p) {
+  if (!p.trials?.length) return "";
+  return `<section class="panel stack">
+    <div class="row"><h2 style="margin:0">試すこと</h2><span class="badge">${p.trials.filter((t) => trialDone(p, t)).length} / ${p.trials.length} 記録済み</span></div>
+    <p class="sub" style="margin:0">論考から取り出した予定です。やってみたら「結果を記録」を押すと、下の欄に予定が入ります。結果はあなたが書いてください。</p>
+    ${p.trials.map((t, i) => { const n = trialDone(p, t); return `<div class="trial row">
+      <div class="grow"><b>${n ? "✔ " : ""}${esc(t.title)}</b>${t.when ? ` <span class="badge">${esc(t.when)}</span>` : ""}
+        <div>${esc(t.action)}</div>
+        ${t.hypothesis ? `<div class="meta">確かめる予測: ${esc(t.hypothesis)}</div>` : ""}
+        ${t.metric ? `<div class="meta">見るもの: ${esc(t.metric)}</div>` : ""}
+        ${t.stop ? `<div class="meta">やめる条件: ${esc(t.stop)}</div>` : ""}</div>
+      <button class="btn ${n ? "ghost" : ""}" data-trial="${i}">${n ? `もう一度記録（${n} 件）` : "結果を記録"}</button></div>`; }).join("")}
+  </section>`;
+}
+
 async function renderOutcomes(main, p) {
   const list = p.outcomes || [];
   const learn = toolRuns(p).find((r) => r.tool === "learn");
@@ -790,8 +817,10 @@ async function renderOutcomes(main, p) {
       <p class="sub" style="margin:0">論考は仮説です。「最初の一歩」などを実際にやってみたら、結果をここに記録してください。記録を論考の命題と突き合わせ、分かったことを<b>スキル（レンズ）に戻す</b>ことで、次の案件でのスキルが賢くなります。</p>
       ${thesisDone ? `<div class="row"><a class="btn ghost" href="#/p/${p.id}/thesis">論考（最初の一歩・撤退基準）を見る →</a></div>` : `<div class="empty">まだ論考がありません。論考の前に試したことを記録しても構いません。</div>`}
     </div>
+    ${trialList(p)}
     <form class="panel stack" id="oform">
       <h2 style="margin:0">結果を記録</h2>
+      <p class="meta" id="otrial" style="margin:0" hidden></p>
       <div class="row">
         <div><label class="field">日付</label><input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}"></div>
         <div class="grow"><label class="field">確かめたかった命題・予測（任意）</label><input type="text" name="hypothesis" placeholder="例: 確認待ちを一覧にすると、停滞が週 2 件減る"></div>
@@ -817,6 +846,19 @@ async function renderOutcomes(main, p) {
     <div id="learnbox"></div>`;
 
   const form = $("#oform", main);
+  for (const b of $$("[data-trial]", main)) b.onclick = () => {
+    const t = p.trials[Number(b.dataset.trial)];
+    form.dataset.trial = t.title;
+    form.action.value = t.action;
+    form.hypothesis.value = t.hypothesis;
+    form.metric.placeholder = t.metric ? `見るもの: ${t.metric}` : form.metric.placeholder;
+    const note = $("#otrial", form);
+    note.hidden = false;
+    note.textContent = `「${t.title}」の記録。予定と違うことをしたら「やったこと」を直してください。`;
+    state.dirty = true; // a finished run elsewhere must not clear the form
+    form.scrollIntoView({ behavior: "smooth" });
+    form.result.focus({ preventScroll: true });
+  };
   $("#verdict", form).onclick = (e) => {
     const c = e.target.closest(".chip");
     if (!c) return;
@@ -825,12 +867,12 @@ async function renderOutcomes(main, p) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api(`/api/projects/${p.id}/outcomes`, { method: "POST", body: {
+      const saved = await api(`/api/projects/${p.id}/outcomes`, { method: "POST", body: {
         date: form.date.value, hypothesis: form.hypothesis.value, action: form.action.value, result: form.result.value,
-        metric: form.metric.value, notes: form.notes.value, verdict: $(".chip.on", form)?.dataset.v,
+        metric: form.metric.value, notes: form.notes.value, verdict: $(".chip.on", form)?.dataset.v, trial: form.dataset.trial || "",
       } });
       state.dirty = false;
-      toast("記録しました。たまったら「検証してレンズに還元」を押してください");
+      toast(saved.checking ? "記録しました。検証は自動で進みます" : "記録しました。たまったら「検証してレンズに還元」を押してください");
       reload();
     } catch (err) { toast(err.message); }
   };
