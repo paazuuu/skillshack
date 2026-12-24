@@ -48,8 +48,8 @@ h3 { font-size: 15px; margin: 0 0 8px; }
 .flow li + li::before { content: "→ "; color: var(--line); }
 
 label.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-input[type=text], textarea, select { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-input[type=text]:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+input[type=text], input[type=password], textarea, select { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+input[type=text]:focus, input[type=password]:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 textarea { resize: vertical; min-height: 84px; }
 textarea.code { font-family: var(--mono); font-size: 13px; }
 
