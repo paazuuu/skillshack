@@ -121,6 +121,18 @@ export function uploadFor(id, index) {
 }
 
 /** Markdown/JSON files of a project, for the UI's file browser. */
+/** The model writes themes.json: accept anything, return only clean candidates. */
+export function cleanThemes(raw) {
+  const text = (v) => (typeof v === "string" ? v.trim() : "");
+  return (Array.isArray(raw?.themes) ? raw.themes : []).filter((t) => text(t?.theme)).slice(0, 6).map((t) => ({
+    theme: text(t.theme), problem: text(t.problem), usage: text(t.usage), why: text(t.why), kind: text(t.kind),
+    resultShape: (Array.isArray(t.resultShape) ? t.resultShape : []).map(text).filter(Boolean),
+  }));
+}
+
+/** Theme candidates made with the lens, from this project's own videos. */
+export const listThemes = (id) => cleanThemes(readJSON(join(projectDir(id), "themes.json"), {}));
+
 export function listFiles(id) {
   const base = projectDir(id);
   const out = [];

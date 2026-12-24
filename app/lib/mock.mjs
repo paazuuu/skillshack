@@ -62,6 +62,10 @@ export async function mockRun(p, stage, extra, log) {
     writeFileSync(join(ldir, "SKILL.md"), `---\nname: ${name}\ndescription: "（デモ）作ることより確かめることが詰まっている箇所を探すレンズ。Use when a project stalls despite enough resources."\n---\n\n${DEMO}詰まりを供給ではなく検証として見よ。\n\n## 問い\n1. 作ることより確かめることが詰まっている箇所はどこか (V1)\n2. 設計者と利用者で時間軸はどう違うか (V2)\n\n## 使ってはいけない場面\n- 供給そのものが物理的に不足しているとき\n- 検証コストがゼロに近い領域\n`);
     await step("🔧 Skill lens-extend");
     writeFileSync(join(ldir, "EXTENSIONS.md"), `${DEMO}# 発展\n\n## E1. 検証の外部化\n- **操作**: 抽象度の上下\n- **命題**: 検証を外部化すると速度が上がるはずだ。\n`);
+    writeFileSync(join(dir, "themes.json"), JSON.stringify({ themes: [
+      { kind: "題材に近い", theme: "（デモ）確認待ちを減らす", problem: "早く出したいのに確認待ちで止まっている", usage: "担当者が週次の会議で使う", resultShape: ["実行チェックリスト"], why: "V1 が詰まりの場所を示す" },
+      { kind: "他分野へ応用", theme: "（デモ）独学の答え合わせを仕組みにする", problem: "勉強しているのに正しいか分からない", usage: "学習者が毎日の終わりに使う", resultShape: ["学習計画"], why: "V2 の時間軸のずれが学習にも当てはまる" },
+    ] }, null, 2));
     const outputs = [`skills/lenses/${name}/SKILL.md`, `skills/lenses/${name}/EXTENSIONS.md`];
     if (round === 0) {
       return ask([{ id: "lens", kind: "confirm", title: `レンズ「${name}」の確認`, body: "**核心命題**: 詰まりを供給ではなく検証として見よ。\n\n**問い**\n1. …\n2. …\n\n**最も強い発展**: E1 検証の外部化", recommendation: "このレンズで確定" }],

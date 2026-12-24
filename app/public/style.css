@@ -200,3 +200,7 @@ table.models select { width: auto; min-width: 200px; }
 details.manual summary { cursor: pointer; color: var(--muted, #666); }
 [hidden] { display: none !important; }
 .autobox { margin-bottom: 16px; }
+.themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.theme { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; text-align: left; font: inherit; color: inherit; background: none; border: 1px solid var(--line, #e5e5e0); border-radius: 10px; cursor: pointer; }
+.theme:hover, .theme.on { border-color: var(--accent, #3b4cca); }
+.theme.on { box-shadow: 0 0 0 1px var(--accent, #3b4cca); }

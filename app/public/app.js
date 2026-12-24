@@ -494,10 +494,15 @@ function renderPurpose(box, p) {
   const pu = p.purpose || {};
   const shapes = new Set(pu.resultShape || []);
   const all = [...new Set([...RESULT_SHAPES, ...shapes])];
+  const themes = p.themes || [];
   box.innerHTML = `<form class="panel stack" id="purpose">
     <h2>目的</h2>
+    ${themes.length ? `<div><label class="field">この動画から考えたテーマ候補（選ぶと下の欄に入ります。直して使えます）</label>
+      <div class="themes">${themes.map((t, i) => `<button type="button" class="theme ${t.theme === pu.theme ? "on" : ""}" data-theme="${i}">
+        ${t.kind ? `<span class="badge">${esc(t.kind)}</span>` : ""}<b>${esc(t.theme)}</b>
+        ${t.problem ? `<span>${esc(t.problem)}</span>` : ""}${t.why ? `<span class="meta">${esc(t.why)}</span>` : ""}</button>`).join("")}</div></div>` : ""}
     <p class="sub" style="margin:0">ここに書いた内容をもとに、足りない点だけを Claude が質問します。空欄があっても始められます。</p>
-    <div><label class="field">テーマ</label><input type="text" name="theme" value="${esc(pu.theme)}" placeholder="例: 小さな設計事務所の受注を安定させる"></div>
+    <div><label class="field">テーマ</label><input type="text" name="theme" value="${esc(pu.theme)}" placeholder="${themes.length ? "上の候補から選ぶか、自分のテーマを書く" : "空欄なら、動画に合わせた候補を Claude が出します"}"></div>
     <div><label class="field">解きたい問題（〜したいのに〜になっている）</label><textarea name="problem">${esc(pu.problem)}</textarea></div>
     <div><label class="field">求める結果の形（複数可）</label>
       <div class="chips" id="shapes">${all.map((s) => `<span class="chip ${shapes.has(s) ? "on" : ""}">${esc(s)}</span>`).join("")}</div>
@@ -507,6 +512,21 @@ function renderPurpose(box, p) {
   </form>`;
   const form = $("#purpose", box);
   $("#shapes", form).onclick = (e) => { if (e.target.classList.contains("chip")) (e.target.classList.toggle("on"), (state.dirty = true)); };
+  for (const b of $$("[data-theme]", form)) b.onclick = () => {
+    const t = themes[b.dataset.theme];
+    const own = [form.theme, form.problem, form.usage].some((f) => f.value.trim() && !themes.some((x) => [x.theme, x.problem, x.usage].includes(f.value.trim())));
+    if (own && !confirm("入力した内容を、この候補で置き換えますか？")) return;
+    form.theme.value = t.theme;
+    form.problem.value = t.problem;
+    form.usage.value = t.usage;
+    const chips = $$("#shapes .chip", form);
+    for (const c of chips) c.classList.toggle("on", t.resultShape.includes(c.textContent));
+    for (const s of t.resultShape.filter((x) => !chips.some((c) => c.textContent === x))) {
+      $("#shapes", form).insertAdjacentHTML("beforeend", `<span class="chip on">${esc(s)}</span>`);
+    }
+    for (const x of $$("[data-theme]", form)) x.classList.toggle("on", x === b);
+    state.dirty = true;
+  };
   form.custom.onkeydown = (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();

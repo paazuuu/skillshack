@@ -4,7 +4,7 @@ import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { ROOT, PUBLIC, LENSES, within } from "./lib/paths.mjs";
 import { STAGES } from "./lib/stages.mjs";
-import {
+import { listThemes,
   listProjects, createProject, getProject, updateProject, listFiles, readProjectFile,
   saveUpload, stageDir, readJSON, projectDir, listOutcomes, addOutcome, deleteOutcome, VERDICTS,
 } from "./lib/projects.mjs";
@@ -61,7 +61,8 @@ function projectView(id) {
   const uploads = existsSync(upDir) ? readdirSync(upDir).map((f) => Number(f.split(".")[0])).filter((n) => !Number.isNaN(n)) : [];
   const media = Object.fromEntries(p.urls.map((_, i) => [i, mediaInfo(id, i)]));
   const cost = [...Object.values(p.stages), ...Object.values(p.tools || {})].reduce((s, u) => s + (u?.cost || 0), 0);
-  return { ...p, stages, tools, files: listFiles(id), uploads, media, outcomes: listOutcomes(id), reviews: p.reviews || {}, cost };
+  return {
+    themes: listThemes(id), ...p, stages, tools, files: listFiles(id), uploads, media, outcomes: listOutcomes(id), reviews: p.reviews || {}, cost };
 }
 
 function costSummary() {
