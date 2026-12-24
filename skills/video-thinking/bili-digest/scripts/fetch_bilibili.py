@@ -300,8 +300,9 @@ def fetch_bili_subtitles(bvid: str, aid: int, cid: int, lang: str) -> tuple[list
         except FetchError as e2:
             print(f"[warn] v2 も失敗: {e2}", file=sys.stderr)
             return None
-    if data.get("need_login_subtitle") and not has_cookie("SESSDATA"):
-        print("[warn] この動画の字幕はログインが必要です（--cookies-from-browser）", file=sys.stderr)
+    if data.get("need_login_subtitle"):
+        print("[warn] この動画の字幕には Bilibili のログインが必要です"
+              + ("（保存済みのログインは期限切れのようです）" if has_cookie("SESSDATA") else ""), file=sys.stderr)
     subs = (data.get("subtitle") or {}).get("subtitles") or []
     subs = [s for s in subs if s.get("subtitle_url")]
     if not subs:
@@ -315,13 +316,11 @@ def fetch_bili_subtitles(bvid: str, aid: int, cid: int, lang: str) -> tuple[list
 
 
 def ytdlp_cmd() -> list[str] | None:
-    if shutil.which("yt-dlp"):
-        return ["yt-dlp"]
-    try:
+    try:  # this Python's own copy first: OS packages are often outdated
         import yt_dlp  # type: ignore  # noqa: F401
         return [sys.executable, "-m", "yt_dlp"]
     except ImportError:
-        return None
+        return ["yt-dlp"] if shutil.which("yt-dlp") else None
 
 
 def ytdlp_info(video_url: str) -> dict | None:
@@ -331,7 +330,7 @@ def ytdlp_info(video_url: str) -> dict | None:
     r = subprocess.run([*cmd, *COOKIE_ARGS, "--dump-single-json", "--no-warnings", video_url],
                        capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
-        print(f"[warn] yt-dlp 情報取得失敗: {r.stderr.strip()[-300:]}", file=sys.stderr)
+        print(f"[warn] yt-dlp 情報取得失敗: {' '.join(r.stderr.split())[-300:]}", file=sys.stderr)
         return None
     return json.loads(r.stdout)
 
@@ -352,7 +351,7 @@ def ytdlp_subtitles(video_url: str, lang: str) -> tuple[list, str] | None:
         files = [f for f in Path(tmp).glob("sub.*") if f.suffix.lower() in (".srt", ".vtt", ".json", ".ass")]
         if not files:
             if r.returncode != 0:
-                print(f"[warn] yt-dlp 字幕取得失敗: {r.stderr.strip()[-300:]}", file=sys.stderr)
+                print(f"[warn] yt-dlp 字幕取得失敗: {' '.join(r.stderr.split())[-300:]}", file=sys.stderr)
             return None
         pref = [lang, *SUB_PREF]
         rank = lambda f: next((i for i, p in enumerate(pref) if f.name.split(".")[1] == p), len(pref))  # noqa: E731
@@ -426,7 +425,7 @@ def asr_transcribe(video_url: str, lang: str) -> tuple[list, str] | None:
         )
         audio = next(iter(Path(tmp).glob("audio.*")), None)
         if r.returncode != 0 or not audio:
-            print(f"[warn] 音声のダウンロード失敗: {r.stderr.strip()[-300:]}", file=sys.stderr)
+            print(f"[warn] 音声のダウンロード失敗: {' '.join(r.stderr.split())[-300:]}", file=sys.stderr)
             return None
         return transcribe_file(audio, lang)
 

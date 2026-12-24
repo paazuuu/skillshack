@@ -1,4 +1,6 @@
 // 設定画面: Bilibili ログイン（ブラウザ Cookie）、音声文字起こし、実行環境の確認。
+import { qrLogin } from "./qr.js";
+
 export async function renderSettings({ view, $, esc, api, toast }) {
   const [{ settings: s, browsers, models, claudeModels, modelUnits, modelPreset, costs }, env] = await Promise.all([api("/api/settings"), api("/api/env")]);
   const check = (value, label, fix) => `<li class="${value ? "ok" : "ng"}"><span>${value ? "✔" : "✖"}</span><b>${label}</b>
@@ -30,7 +32,7 @@ export async function renderSettings({ view, $, esc, api, toast }) {
 
       <form class="panel stack" id="asr">
         <h2>字幕がない動画</h2>
-        <label class="row"><input type="checkbox" name="asr" ${s.asr ? "checked" : ""}> 音声だけをダウンロードして、この PC で文字起こしする（Whisper）</label>
+        <label class="row"><input type="checkbox" name="asr" ${s.asr ? "checked" : ""}> 自動で音声をダウンロードして、この PC で文字起こしする（Whisper・推奨）</label>
         <div><label class="field">文字起こしモデル（大きいほど正確・遅い）</label>
           <select name="whisperModel">${models.map((m) => `<option value="${m}" ${m === s.whisperModel ? "selected" : ""}>${m === "auto" ? "自動（この PC に合わせる・推奨）" : m}</option>`).join("")}</select>
           ${env.asr ? `<p class="meta" style="margin:6px 0 0">この PC のおすすめ: <b>${esc(env.asr.backend)} / ${esc(env.asr.model)}</b>（${esc(env.asr.device || "")}${env.asr.compute_type ? ` · ${esc(env.asr.compute_type)}` : ""}）— ${esc(env.asr.reason || "")}<br>判定は同梱の video-to-notes（KIRVO-REPORTING）の表: Apple Silicon は MLX、NVIDIA は VRAM、CPU は RAM で選びます。</p>` : ""}</div>
@@ -95,7 +97,6 @@ export async function renderSettings({ view, $, esc, api, toast }) {
       : `<span class="badge error">未ログイン</span> ${esc(r.error || "QR コードでログインするか、ブラウザで bilibili.com にログインしているか・ブラウザ名とプロファイルを確認してください")}`;
   };
   // QR login: show the state, start a code, poll every 2 s until done / expired.
-  let qrTimer = null;
   const qrDraw = async () => {
     const { login } = await api("/api/bili/qr");
     $("#qrimg").innerHTML = "";
@@ -108,21 +109,17 @@ export async function renderSettings({ view, $, esc, api, toast }) {
     $("#qrcheck")?.addEventListener("click", () => $("#check").click());
   };
   const qrStart = async () => {
-    clearInterval(qrTimer);
-    let q;
-    try { q = await api("/api/bili/qr", { method: "POST" }); } catch (e) { $("#qrstate").innerHTML = `<span class="badge error">${esc(e.message)}</span>`; return; }
-    $("#qrimg").innerHTML = q.svg;
-    $("#qrstate").innerHTML = `<span class="meta" id="qrmsg">Bilibili アプリで読み取ってください（約 3 分有効）</span><button type="button" class="btn ghost" id="qrcancel">やめる</button>`;
-    $("#qrcancel").onclick = () => (clearInterval(qrTimer), qrDraw());
-    qrTimer = setInterval(async () => {
-      if (!document.body.contains($("#qrimg"))) return clearInterval(qrTimer);
-      try {
-        const r = await api(`/api/bili/qr/${q.key}`);
-        if (r.state === "scanned") $("#qrmsg").textContent = "読み取りました。アプリで「确认登录」を押してください";
-        if (r.state === "expired") { clearInterval(qrTimer); $("#qrimg").innerHTML = ""; $("#qrstate").innerHTML = `<span class="badge error">期限切れ</span> <button type="button" class="btn primary" id="qrstart">もう一度</button>`; $("#qrstart").onclick = qrStart; }
-        if (r.state === "done") { clearInterval(qrTimer); toast("Bilibili にログインしました"); await qrDraw(); $("#check").click(); }
-      } catch (e) { clearInterval(qrTimer); $("#qrstate").innerHTML = `<span class="badge error">${esc(e.message)}</span>`; }
-    }, 2000);
+    $("#qrstate").innerHTML = `<span class="meta" id="qrmsg"></span><button type="button" class="btn ghost" id="qrcancel">やめる</button>`;
+    let stop = () => {};
+    $("#qrcancel").onclick = () => (stop(), qrDraw());
+    stop = await qrLogin({
+      api, esc, img: $("#qrimg"), say: (html) => ($("#qrmsg").innerHTML = html),
+      onExpired: () => {
+        $("#qrstate").innerHTML = `<span class="badge error">期限切れ</span> <button type="button" class="btn primary" id="qrstart">もう一度</button>`;
+        $("#qrstart").onclick = qrStart;
+      },
+      onDone: async () => { toast("Bilibili にログインしました"); await qrDraw(); $("#check").click(); },
+    });
   };
   qrDraw();
 

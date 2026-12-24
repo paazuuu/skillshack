@@ -44,7 +44,7 @@ say "Python 仮想環境 .venv と yt-dlp"
 if [ ! -x .venv/bin/python ]; then "$PYTHON" -m venv .venv; fi
 VPY="$REPO_DIR/.venv/bin/python"
 "$VPY" -m pip install -q --upgrade pip
-"$VPY" -m pip install -q --upgrade "yt-dlp[default]" imageio-ffmpeg
+"$VPY" -m pip install -q --upgrade "yt-dlp[default$([ "$(uname)" = Linux ] && echo ,secretstorage)]" imageio-ffmpeg
 "$VPY" -m yt_dlp --version
 
 say "文字起こし（Whisper）: この PC に合うもの"

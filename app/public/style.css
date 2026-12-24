@@ -192,5 +192,11 @@ table.models select { width: auto; min-width: 200px; }
 
 /* Bilibili QR login */
 .qrbox { display: flex; gap: 16px; align-items: flex-start; padding: 12px; border: 1px solid var(--line, #e5e5e0); border-radius: 10px; }
-#qrimg svg { width: 180px; height: 180px; display: block; background: #fff; border-radius: 8px; }
+#qrimg svg, .qrimg svg { width: 180px; height: 180px; display: block; background: #fff; border-radius: 8px; }
 #qrimg:empty { display: none; }
+.qrimg:empty { display: none; }
+.autosay:empty { display: none; }
+.autosay code { word-break: break-all; }
+details.manual summary { cursor: pointer; color: var(--muted, #666); }
+[hidden] { display: none !important; }
+.autobox { margin-bottom: 16px; }

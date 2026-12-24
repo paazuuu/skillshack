@@ -17,7 +17,7 @@ import {
   uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects,
 } from "./projects.mjs";
 import { mockRun } from "./mock.mjs";
-import { fetchOptions, getSettings, modelFor } from "./settings.mjs";
+import { fetchOptions, getSettings, modelFor, toolsReady } from "./settings.mjs";
 import { mediaFor, recoverDownloads, deleteMediaFiles } from "./media.mjs";
 import { videoKey, restore, storeTranscript, storeDigests, chunkTranscript } from "./cache.mjs";
 
@@ -260,12 +260,8 @@ async function run({ projectId, stage, extra }) {
           kind: "upload",
           index: f.index,
           title: `字幕が取得できません: 動画 ${f.index + 1}`,
-          body: `${f.url || "（URL なし）"}\n\n理由: ${f.error}\n\n次のどれかで続けられます:\n` +
-            "- **自分でダウンロードした動画・音声**（mp4 / m4a / mp3 など）をここに添付 → この PC で文字起こし\n" +
-            "- **字幕ファイル**（.srt / .vtt / .json / .txt）を添付、または文字起こしを貼り付け\n" +
-            "- 「入力」画面の **⬇ 音声 / ⬇ 動画** ボタンで URL からダウンロードしてから再実行" +
-            "\n\n**自動で取る方法**: 画面上部の「設定」で、Bilibili にログイン済みのブラウザを選ぶ（AI 字幕と 412 エラーの対策）／「音声から文字起こし」をオンにする。設定後、この段階を「再実行」してください。",
-          recommendation: "字幕ファイルをアップロード",
+          url: f.url || "",
+          body: `${f.url || "（URL なし）"}\n\n理由: ${f.error}`,
         })),
       });
       writeJSON(join(dir, "result.json"), { status: "needs-input", summary: `${missing.length} 本の字幕が必要です` });
@@ -412,6 +408,14 @@ async function fetchTranscripts(projectId) {
   const p = getProject(projectId);
   const opt = fetchOptions();
   const reuse = getSettings().reuseCache;
+  if (opt.asr && process.env.SKILLSHACK_OFFLINE !== "1") {
+    const has = toolsReady();
+    if (!has.ytdlp || !has.whisper) {
+      opt.args = opt.args.filter((a) => a !== "--asr");
+      opt.asr = false;
+      log(projectId, "digest", "ℹ 音声からの文字起こしは部品が未導入です（字幕が取れないときに、画面のボタンで準備できます）");
+    }
+  }
   const digests = join(projectDir(projectId), "digests");
   const out = [];
   if (opt.args.length && process.env.SKILLSHACK_OFFLINE !== "1") log(projectId, "digest", `🔑 設定: ${opt.args.join(" ")}`);

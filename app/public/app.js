@@ -3,6 +3,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 import { renderSettings as settingsView } from "./settings.js";
+import { autoBox, bindAutoBox } from "./auto.js";
 import { renderInput as inputView, attachFile, ACCEPT } from "./input.js";
 const view = $("#view");
 const renderSettings = () => settingsView({ view, $, esc, api, toast });
@@ -399,18 +400,23 @@ function historyRound(h, i) {
 
 // ------------------------------------------------------------ questions --
 function renderQuestions(box, p, key, questions) {
-  box.innerHTML = `<form class="panel stack" id="qform">
-    <div class="row"><h2 style="margin:0">あなたの判断が必要です</h2><span class="badge needs-input">${questions.length} 問</span><span class="grow"></span>
-      <button type="button" class="btn" id="acceptall">すべて推奨どおり</button></div>
+  const auto = questions.filter((q) => q.kind === "upload" && q.url);
+  const onlyAuto = auto.length > 0 && auto.length === questions.length;
+  box.innerHTML = `${auto.length ? autoBox() : ""}<form class="panel stack" id="qform">
+    <div class="row"><h2 style="margin:0">${onlyAuto ? "字幕を取れなかった動画" : "あなたの判断が必要です"}</h2><span class="badge needs-input">${questions.length} 問</span><span class="grow"></span>
+      <button type="button" class="btn" id="acceptall" ${onlyAuto ? "hidden" : ""}>すべて推奨どおり</button></div>
     ${questions.map((q) => `<div class="q" data-q="${esc(q.id)}" data-kind="${esc(q.kind)}">
       <h3>${esc(q.title)}</h3>
       <div class="md">${md(q.body)}</div>
       ${q.recommendation ? `<div class="rec">推奨: <b>${esc(q.recommendation)}</b></div>` : ""}
       ${control(q)}
     </div>`).join("")}
-    <div class="row"><span class="grow"></span><button class="btn primary">回答を送信</button></div>
+    <div class="row" id="qsend" ${onlyAuto ? "hidden" : ""}><span class="grow"></span><button class="btn primary">回答を送信</button></div>
   </form>`;
   hydrate(box);
+  for (const d of $$("details.manual", box)) d.ontoggle = () => { if (d.open) $("#qsend", box).hidden = false; };
+  if (auto.length) bindAutoBox($(".autobox", box), { api, esc, toast, bili: auto.some((q) => /bilibili\.com|b23\.tv|^BV|^av\d/i.test(q.url)),
+    rerun: async () => { await api(`/api/projects/${p.id}/stages/${key}/run`, { method: "POST", body: {} }); state.dirty = false; reload(); } });
   const form = $("#qform", box);
   form.addEventListener("change", (e) => {
     const q = e.target.closest(".q");
@@ -475,9 +481,10 @@ function control(q) {
       <textarea ${opts.includes(q.recommendation) ? "hidden" : ""} placeholder="自由に記入"></textarea>`;
   }
   if (q.kind === "upload") {
-    return `<label class="field">動画・音声（mp4 / m4a / mp3 など）または字幕（srt / vtt / json / txt）</label>
+    return `<details class="manual" ${q.url ? "" : "open"}><summary>自分のファイルや文字起こしを使う</summary>
+      <label class="field">動画・音声（mp4 / m4a / mp3 など）または字幕（srt / vtt / json / txt）</label>
       <input type="file" accept="${ACCEPT}"> <span class="upst meta"></span>
-      <p class="meta" style="margin:8px 0 4px">または文字起こしを貼り付け:</p><textarea class="code" placeholder="字幕・文字起こしのテキスト"></textarea>`;
+      <p class="meta" style="margin:8px 0 4px">または文字起こしを貼り付け:</p><textarea class="code" placeholder="字幕・文字起こしのテキスト"></textarea></details>`;
   }
   return `<textarea data-rec="${esc(q.recommendation || "")}" placeholder="${esc(q.recommendation || "")}">${esc(q.recommendation || "")}</textarea>`;
 }

@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { ROOT } from "./paths.mjs";
 
-const FILE = join(ROOT, "app", "settings.local.json");
+const FILE = process.env.SKILLSHACK_SETTINGS || join(ROOT, "app", "settings.local.json");
 export const BROWSERS = ["chrome", "chromium", "edge", "brave", "firefox", "vivaldi", "opera", "safari", "whale"];
 export const WHISPER_MODELS = ["auto", "tiny", "base", "small", "medium", "large-v3"];
 export const MODELS = ["", "haiku", "sonnet", "opus"];
@@ -14,7 +14,9 @@ export const MODEL_UNITS = ["digest", "lens", "frame", "usage", "thesis", "bluep
 /** A balanced preset: strong model where the thinking happens, a cheap one for formatting work. */
 export const MODEL_PRESET = { digest: "sonnet", lens: "opus", frame: "sonnet", usage: "haiku", thesis: "opus", blueprint: "sonnet", review: "opus", learn: "sonnet", tools: "sonnet" };
 const DEFAULTS = {
-  browser: "", profile: "", asr: false, whisperModel: "auto", python: "python3",
+  v: 2,
+  browser: "", profile: "", whisperModel: "auto", python: "python3",
+  asr: true,             // no subtitles -> download the audio and transcribe it here
   obsidianVault: "",     // Obsidian Vault folder for the export
   deleteMedia: true,     // delete video/audio files once the digest is confirmed
   models: {},            // unit -> "" (CLI default) | haiku | sonnet | opus
@@ -26,7 +28,10 @@ const DEFAULTS = {
 
 export function getSettings() {
   try {
-    const s = { ...DEFAULTS, ...JSON.parse(readFileSync(FILE, "utf8")) };
+    const saved = JSON.parse(readFileSync(FILE, "utf8"));
+    // Before v2 every save wrote the old default asr:false, so it was not a choice: use the new default.
+    if (!(saved.v >= 2)) (delete saved.asr, delete saved.v);
+    const s = { ...DEFAULTS, ...saved };
     s.models = { ...(s.models || {}) };
     return s;
   } catch {
@@ -71,10 +76,23 @@ export function modelFor(unit) {
 
 /** How to run yt-dlp: the binary on PATH, else the configured Python's module. */
 export function ytdlpCommand() {
-  if (spawnSync("yt-dlp", ["--version"], { stdio: "ignore" }).status === 0) return ["yt-dlp"];
+  // The configured Python first: a yt-dlp from the OS package is often too old for today's sites.
   const { python } = getSettings();
   if (spawnSync(python, ["-c", "import yt_dlp"], { stdio: "ignore" }).status === 0) return [python, "-m", "yt_dlp"];
+  if (spawnSync("yt-dlp", ["--version"], { stdio: "ignore" }).status === 0) return ["yt-dlp"];
   return null;
+}
+
+/** What automatic transcripts need: yt-dlp (audio, browser cookies) and a Whisper backend. */
+export function toolsReady() {
+  const { python } = getSettings();
+  const r = spawnSync(python, ["-c", `
+import importlib.util as u, json
+has = lambda *names: any(u.find_spec(n) for n in names)
+print(json.dumps({"ytdlpModule": has("yt_dlp"), "whisper": has("faster_whisper", "whisper", "mlx_whisper")}))`], { encoding: "utf8", timeout: 20_000 });
+  let has = { ytdlpModule: false, whisper: false };
+  try { has = JSON.parse(r.stdout); } catch { /* no Python */ }
+  return { ...has, ytdlp: has.ytdlpModule || !!ytdlpCommand() };
 }
 
 const SCRIPT = "skills/video-thinking/bili-digest/scripts/fetch_bilibili.py";
@@ -122,7 +140,7 @@ export function checkEnv() {
     python: version.status === 0 ? version.stdout.trim() : null,
     ytdlp: mod("yt_dlp"),
     fasterWhisper: mod("faster_whisper"),
-    whisper: mod("openai_whisper") ? mod("openai_whisper") : null,
+    whisper: py("import whisper").status === 0 ? "openai-whisper" : null,
     ffmpeg: ff.status === 0 ? ff.stdout.split("\n")[0].split(" ")[2] : null,
     claude: claude.status === 0 ? claude.stdout.trim() : null,
     mlxWhisper: mod("mlx_whisper"),
