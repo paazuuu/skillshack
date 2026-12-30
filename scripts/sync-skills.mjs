@@ -31,13 +31,16 @@ for (const dir of skillDirs(join(root, "skills"))) {
 own.sort((a, b) => relative(root, a.dir).localeCompare(relative(root, b.dir)));
 
 // Vendored skills: only those the vendored plugin itself promotes. Own skills win on name clashes.
+// EXTRA: vendored repositories without a manifest of their own (nuwa: only the maker; its examples are read by path).
+const EXTRA = { "nuwa-skill": ["."] };
 const vendored = [];
 const vendorRoot = join(root, "vendor");
 if (existsSync(vendorRoot)) {
   for (const pkg of readdirSync(vendorRoot, { withFileTypes: true })) {
     const manifest = join(vendorRoot, pkg.name, ".claude-plugin", "plugin.json");
-    if (!pkg.isDirectory() || !existsSync(manifest)) continue;
-    for (const rel of JSON.parse(readFileSync(manifest, "utf8")).skills ?? []) {
+    if (!pkg.isDirectory()) continue;
+    const promoted = existsSync(manifest) ? JSON.parse(readFileSync(manifest, "utf8")).skills ?? [] : EXTRA[pkg.name] ?? [];
+    for (const rel of promoted) {
       const dir = join(vendorRoot, pkg.name, rel);
       const name = existsSync(join(dir, "SKILL.md")) && skillName(dir);
       if (!name) continue;

@@ -31,11 +31,11 @@ npm start          # http://localhost:4321 を開く
 | STEP 6 設計図 | 依頼文から設計図（Mermaid 図付き）を何枚でも |
 | 独立審査（論考・設計図の画面） | 別の Claude が 5 軸で採点し指摘を出す。指摘を選んで「反映して改訂」 |
 | LOOP 実行・検証 | やってみた結果を記録 →「検証してレンズに還元」 |
-| NAVI ナビ・道具 | 「次の一手」の推奨と、mattpocock スキル 13 種の実行・履歴 |
+| NAVI ナビ・道具 | 「次の一手」の推奨と、mattpocock スキル 13 種・視点会議・視点作り（女娲）の実行・履歴 |
 | OUTPUT 成果物 | 案件フォルダの全ファイルを閲覧・ダウンロード。**Obsidian・Notion に書き出す** |
 | 動画（上部メニュー） | 解析したすべての動画のライブラリ。題名・投稿者・主題タグで検索、「この動画で新しい案件」 |
 
-- **おまかせモード**: 起動画面か案件の上部で「おまかせで論考まで」「おまかせで設計図まで」を選ぶと、確認の質問に推奨どおり答えながら自動で進みます。論考まで済んだ案件から設計図だけ続けることもできます。テーマが空欄なら、その動画のテーマ候補の先頭を使います。止まるのは、字幕が取れない・推奨のない質問・エラー・費用の上限（既定 $10、「設定」で変更）のときと、最後の確認だけです。**「論考まで」は論考の承認をあなたに残し、「設計図まで」は論考も自動で承認**して、終わってから両方を確認します。設計図は 1 枚で、種類はテーマに合わせて選びます。**論考と設計図は、書き手とは別の Claude が独立審査**し、要改訂なら指摘を直して再審査します（改訂はそれぞれ最大 2 回。「設定」で審査ごと切れます）。それでも論考に指摘が残れば、設計図に進む前に止まります。対応すると続きから進みます。自動で決めたことは一覧で残ります。終わった後は、実行結果を記録するたびに検証（`learn`）が自動で走ります。レンズは全案件で共有するので、その変更だけは承認してから適用します。
+- **おまかせモード**: 起動画面か案件の上部で「おまかせで論考まで」「おまかせで設計図まで」を選ぶと、確認の質問に推奨どおり答えながら自動で進みます。論考まで済んだ案件から設計図だけ続けることもできます。テーマが空欄なら、その動画のテーマ候補の先頭を使います。止まるのは、字幕が取れない・推奨のない質問・エラー・費用の上限（既定 $10、「設定」で変更）のときと、最後の確認だけです。**「論考まで」は論考の承認をあなたに残し、「設計図まで」は論考も自動で承認**して、終わってから両方を確認します。設計図は 1 枚で、種類はテーマに合わせて選びます。論考の前には **視点会議** を 1 回行います（「設定」で切れます）。**論考と設計図は、書き手とは別の Claude が独立審査**し、要改訂なら指摘を直して再審査します（改訂はそれぞれ最大 2 回。「設定」で審査ごと切れます）。それでも論考に指摘が残れば、設計図に進む前に止まります。対応すると続きから進みます。自動で決めたことは一覧で残ります。終わった後は、実行結果を記録するたびに検証（`learn`）が自動で走ります。レンズは全案件で共有するので、その変更だけは承認してから適用します。
 - **時刻のリンク**: ダイジェスト・論考などの `[mm:ss]` は、元の動画のその場面（`?t=秒`）へのリンクになります。
 
 - **複数案件**: 案件は `projects/<id>/` ごとに独立。別々の案件は並列で実行されます（既定 2 本、`SKILLSHACK_PARALLEL` で変更）。同じ案件の中は順番に実行。
@@ -193,6 +193,16 @@ claude plugin install skillshack@skillshack
 - 連携: `frame-problem` は `grilling` の手順で質問し、`thesis` は事実調査を `research` に、コードの成果物を `to-spec` → `tdd` に引き渡します。
 - 注意: 同梱の `code-review` は Claude Code 組み込みの `/code-review` と同じ名前です。
 
+## 同梱: nuwa-skill（女娲）
+
+[nuwa-skill](https://github.com/paazuuu/nuwa-skill) を `vendor/nuwa-skill/` に同梱しています（MIT。画像などは除く）。人物の思考法をスキルにする道具と、できあがった 15 の視点が入っています。次の 3 か所で使います。
+
+- **視点会議（`/perspectives`）**: 案件に合う 2〜3 人の考え方を選び、反論・盲点・取り入れる手を `perspectives/` に書きます。論考はその宿題に一つずつ答えます。おまかせでは論考の前に自動で、手動では「目的」「論考」「設計図」の画面のボタンから。**公開資料から抽出した考え方を当てるもので、本人の発言や見解ではありません。**
+- **視点を作る（`/huashu-nuwa`）**: 合う人がいないとき、人物や分野を調べて `skills/perspectives/` に新しい視点を作ります。ウェブ調査を重ねるため時間と費用がかかり、最初に規模を選びます。おまかせでは自動実行しません。
+- **レンズ作りの基準**: 「スキルを読まない Claude でも言えることは捨てる」「手順は見て分かる動作で書く」を `lens-forge` に取り入れました。
+
+同梱の視点の一覧は `skills/video-thinking/perspectives/INDEX.md`。更新: `bash scripts/update-vendor.sh nuwa-skill` → `npm run sync`
+
 ## 同梱: KIRVO-REPORTING/video-to-notes
 
 [video-to-notes](https://github.com/KIRVO-REPORTING/video-to-notes) を `vendor/video-to-notes/` に同梱し（MIT。`docs/` は除く）、字幕取得の部品として使っています（`skills/video-thinking/bili-digest/scripts/vtn_bridge.py`）: PC 性能に合わせた Whisper の選択、字幕トラックの選択、YouTube の JavaScript 実行環境。ほかに次の考え方を取り入れました: 動画ライブラリと主題タグ（`tags.json`）、時刻のリンク、Obsidian への書き出し、インストーラと診断、「URL だけでもすぐ始める」「字幕がないのにメタデータで代用しない」の規則、`evals.json`、処理後のメディア削除。Notion への書き出しも、案件単位の形で作り直しています（`app/lib/notion.mjs`）。
@@ -204,3 +214,5 @@ claude plugin install skillshack@skillshack
 `vendor/mattpocock-skills/` は [mattpocock/skills](https://github.com/mattpocock/skills)（MIT License, © 2026 Matt Pocock）の複製です。構成・`scripts/check-frontmatter.mjs`・`frame-problem` の質問ラウンド書式も同プロジェクトを参考・改変しています。
 
 `vendor/video-to-notes/` は [KIRVO-REPORTING/video-to-notes](https://github.com/KIRVO-REPORTING/video-to-notes)（MIT License, © 2026 KIRVO-REPORTING）の複製です。`install.sh` / `install.ps1`・`evals/evals.json`・Obsidian 書き出し・タグの規則も同プロジェクトを参考にしています。
+
+`vendor/nuwa-skill/` は [paazuuu/nuwa-skill](https://github.com/paazuuu/nuwa-skill)（原作: [alchaincyf/nuwa-skill](https://github.com/alchaincyf/nuwa-skill)、MIT License, © 2026 花叔）の複製です。`lens-forge` の選別の基準も同プロジェクトを参考にしています。

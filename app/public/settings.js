@@ -54,6 +54,7 @@ export async function renderSettings({ view, $, esc, api, toast }) {
             <label><input type="radio" name="sessionMode" value="off" ${s.sessionMode === "off" ? "checked" : ""}> 毎回新しい会話（最も高い）</label>
           </div></div>
         <label class="row"><input type="checkbox" name="autoCheck" ${s.autoCheck ? "checked" : ""}> おまかせモードで独立審査も行う（要改訂なら直して再審査。改訂は最大 2 回）</label>
+        <label class="row"><input type="checkbox" name="autoCouncil" ${s.autoCouncil ? "checked" : ""}> おまかせモードで、論考の前に視点会議を行う（案件に合う 2〜3 人の考え方で反論と盲点を出す）</label>
         <label class="row"><input type="checkbox" name="autoLearn" ${s.autoLearn ? "checked" : ""}> おまかせで作った案件は、実行結果を記録したら自動で検証する（スキルの変更は承認してから）</label>
         <div><label class="field">おまかせモードの費用の上限（USD。概算で、超えたら次の実行の前に止まります）</label><input type="text" inputmode="decimal" name="autoBudget" value="${esc(s.autoBudget)}"></div>
         <label class="row"><input type="checkbox" name="autoReview" ${s.autoReview ? "checked" : ""}> 論考・設計図ができたら自動で独立審査にかける（審査は常に新しい会話・書き手の過程を読まない）</label>
@@ -158,6 +159,7 @@ export async function renderSettings({ view, $, esc, api, toast }) {
       sessionMode: cf.sessionMode.value,
       maxChain: Number(cf.maxChain.value) || 4,
       autoCheck: cf.autoCheck.checked,
+      autoCouncil: cf.autoCouncil.checked,
       autoLearn: cf.autoLearn.checked,
       autoBudget: Number(cf.autoBudget.value) || s.autoBudget,
       autoReview: cf.autoReview.checked,
@@ -196,4 +198,4 @@ export async function renderSettings({ view, $, esc, api, toast }) {
   };
 }
 
-const UNIT_LABEL = { digest: "解析", lens: "スキル化", frame: "目的", usage: "使い方", thesis: "論考", blueprint: "設計図", review: "独立審査", learn: "検証・還元", tools: "その他の道具" };
+const UNIT_LABEL = { digest: "解析", lens: "スキル化", frame: "目的", usage: "使い方", thesis: "論考", blueprint: "設計図", review: "独立審査", learn: "検証・還元", perspectives: "視点会議", nuwa: "視点を作る（女娲）", tools: "その他の道具" };

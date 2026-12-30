@@ -35,6 +35,8 @@ description: "案件の現状を診断し、次の一手（パイプラインの
 | 目的が曖昧（FRAME の成功の判定が観察できない、用法が具体的でない） | `grilling`（FRAME.md を叩く） |
 | 用語の揺れ、同じ決定を何度もしている | `grill-with-docs`（GLOSSARY と ADR を残す） |
 | 本人が答えられない事実・判断がある（現場の数字、専門家の知見） | `to-questionnaire`（調べられるものは `research`） |
+| 案が一つの見方に偏っている、反論が弱い、審査で「論証の強さ」が低い | `perspectives`（FRAME.md か THESIS.md を対象に視点会議） |
+| 視点会議で「合う人がいない」と出た | `nuwa`（足りない人物・分野の視点を作る。費用がかかることを理由に添える） |
 | 論考の根拠が外部事実に依存し未確認 | `research` |
 | ユーザーが内容を理解しきれていない、用語が難しい | `wait-what`、継続的に身につけたいなら `teach` |
 | 結果の形がコード・ツール | `to-spec` → `to-tickets`（実装は Claude Code で `/implement` か `/tdd`） |

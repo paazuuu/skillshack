@@ -19,6 +19,7 @@
     "./skills/video-thinking/lens-extend",
     "./skills/video-thinking/lens-forge",
     "./skills/video-thinking/navigator",
+    "./skills/video-thinking/perspectives",
     "./skills/video-thinking/review",
     "./skills/video-thinking/skill-usage",
     "./skills/video-thinking/thesis",
@@ -49,6 +50,7 @@
     "./vendor/mattpocock-skills/skills/productivity/teach",
     "./vendor/mattpocock-skills/skills/productivity/to-questionnaire",
     "./vendor/mattpocock-skills/skills/productivity/wait-what",
-    "./vendor/mattpocock-skills/skills/productivity/writing-for-agents"
+    "./vendor/mattpocock-skills/skills/productivity/writing-for-agents",
+    "./vendor/nuwa-skill"
   ]
 }

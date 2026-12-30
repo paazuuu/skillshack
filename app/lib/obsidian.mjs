@@ -13,7 +13,7 @@ const KIND = [
   [/^digests\/[^/]+\/digest\.md$/, "ダイジェスト"], [/^digests\/[^/]+\/transcript\.md$/, "字幕"],
   [/^FRAME\.md$/, "フレーム"], [/^USAGE\.md$/, "使い方"], [/^THESIS\.md$/, "論考"], [/^APPLY\.md$/, "適用ログ"],
   [/^blueprints\//, "設計図"], [/^reviews\//, "審査"], [/^OUTCOMES\.md$/, "実行記録"], [/^LEARNING\.md$/, "検証"],
-  [/^deliverable\//, "成果物"], [/^NAVI\.md$/, "ナビ"],
+  [/^deliverable\//, "成果物"], [/^NAVI\.md$/, "ナビ"], [/^perspectives\//, "視点会議"],
 ];
 export const kindOf = (rel) => KIND.find(([re]) => re.test(rel))?.[1] || "資料";
 

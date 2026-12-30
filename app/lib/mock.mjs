@@ -157,7 +157,7 @@ async function mockTool(p, run, round, { dir, ask, done, step }) {
       { id: "q2", kind: "text", title: "（デモ）補足", body: "前提として押さえておくべきことは？", recommendation: "特になし" },
     ], `${t}: 第 1 ラウンドの質問です。`);
   }
-  const out = { grilling: "grills/demo.md", "grill-with-docs": "GLOSSARY.md", "to-questionnaire": "questionnaires/demo.md", research: "research/demo.md", teach: "teach/MISSION.md", "wait-what": "explain/demo.md", wayfinder: ".scratch/demo/map.md", "to-spec": ".scratch/demo/spec.md", "to-tickets": ".scratch/demo/issues/01-demo.md", prototype: "prototypes/demo/README.md", wizard: "wizards/demo.sh", handoff: "HANDOFF.md", retro: "RETRO.md" }[t] || `tools/${t}.md`;
+  const out = { grilling: "grills/demo.md", "grill-with-docs": "GLOSSARY.md", "to-questionnaire": "questionnaires/demo.md", research: "research/demo.md", perspectives: `perspectives/${(run.input?.target || "FRAME.md").replace(/\//g, "_")}`, teach: "teach/MISSION.md", "wait-what": "explain/demo.md", wayfinder: ".scratch/demo/map.md", "to-spec": ".scratch/demo/spec.md", "to-tickets": ".scratch/demo/issues/01-demo.md", prototype: "prototypes/demo/README.md", wizard: "wizards/demo.sh", handoff: "HANDOFF.md", retro: "RETRO.md" }[t] || `tools/${t}.md`;
   mkdirSync(join(dir, out, ".."), { recursive: true });
   writeFileSync(join(dir, out), `${DEMO}# ${t}\n\n依頼: ${run.input?.topic || ""}\n対象: ${run.input?.target || ""}\n`);
   return done(`${t} を実行しました。`, [out]);

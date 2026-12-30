@@ -311,10 +311,11 @@ function autoBanner(p, here) {
   const next = STAGES.find((s) => p.stages[s.key].status !== "done")?.key;
   const active = (s) => ["running", "queued"].includes(s?.status);
   const reviewing = toolRuns(p).find((r) => r.tool === "review" && active(r));
+  const council = toolRuns(p).find((r) => r.tool === "perspectives" && active(r));
   const busy = a.waiting && (reviewing || active(p.stages[a.waiting.stage])); // being fixed right now
   const reviewed = CHECKED_FILES(p).map((f) => p.reviews?.[f] && `${esc(f)} ${verdictBadge(p.reviews[f])}`).filter(Boolean).join("　");
   if (a.on && a.waiting && !busy) return box("wait", `<span class="grow"><b>おまかせ: あなたの対応待ちです（${esc(label(a.waiting.stage))}）</b><br>${esc(a.waiting.reason)}<br><span class="meta">対応すると、続きは自動で進みます。</span></span>${link(a.waiting.stage, "対応する")}${a.waiting.review && a.waiting.stage === "thesis" ? `<button class="btn" data-auto="on" data-until="${a.until}" data-accept>この論考のまま進める</button>` : ""}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
-  if (a.on) return box("on", `<span class="grow"><b>おまかせで進行中</b>（いま: ${reviewing ? `独立審査 — ${esc(reviewing.input?.target)}` : esc(label(next || a.until))}）<br><span class="meta">推奨どおりに承認しながら${a.until === "blueprint" ? "設計図" : "論考"}まで進みます。このページを離れても続きます。</span></span>${link(next, "今の段階を見る")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
+  if (a.on) return box("on", `<span class="grow"><b>おまかせで進行中</b>（いま: ${reviewing ? `独立審査 — ${esc(reviewing.input?.target)}` : council ? "視点会議" : esc(label(next || a.until))}）<br><span class="meta">推奨どおりに承認しながら${a.until === "blueprint" ? "設計図" : "論考"}まで進みます。このページを離れても続きます。</span></span>${link(next, "今の段階を見る")}<button class="btn ghost" data-auto="off">手動に切り替える</button>`);
   const st = (k) => p.stages[k].status;
   const start = (until, text, accept) => `<button class="btn" data-auto="on" data-until="${until}" ${accept ? "data-accept" : ""}>${text}</button>`;
   // The thesis is there and no blueprint yet: one click goes on (and approves a thesis still waiting for it).
@@ -358,7 +359,7 @@ const STAGE_FILES = {
   digest: (f) => /^digests\/[^/]+\/digest\.md$/.test(f),
   frame: (f) => f === "FRAME.md",
   usage: (f) => f === "USAGE.md",
-  thesis: (f) => f === "THESIS.md" || f === "APPLY.md" || f.startsWith("deliverable/") || f.startsWith("research/"),
+  thesis: (f) => f === "THESIS.md" || f === "APPLY.md" || f.startsWith("perspectives/") || f.startsWith("deliverable/") || f.startsWith("research/"),
   blueprint: (f) => f.startsWith("blueprints/"),
 };
 
@@ -420,9 +421,10 @@ function quickActions(p, key) {
   const target = MAIN_FILE[key]?.(p);
   if (!target || !p.files.some((f) => f.path === target) || p.stages[key].status !== "done") return "";
   const btn = (tool, label, topic) => `<button class="btn" data-quick="${tool}" data-target="${esc(target)}" data-topic="${esc(topic)}">${label}</button>`;
-  return `<div class="panel row"><span class="meta grow">この結果を mattpocock スキルで磨く:</span>
+  return `<div class="panel row"><span class="meta grow">この結果をスキルで磨く:</span>
     ${btn("grilling", "徹底質問で叩く", `${target} の内容を徹底的に質問して詰める`)}
     ${btn("grill-with-docs", "質問＋用語・決定を記録", `${target} の用語と決定を固める`)}
+    ${["frame", "thesis", "blueprint"].includes(key) ? btn("perspectives", "別の人の視点で見る", "") : ""}
     ${btn("wait-what", "やさしく説明し直す", "")}
     ${key === "blueprint" ? btn("to-spec", "仕様書にする", `${target} を実装用の仕様にする`) : ""}
   </div>`;

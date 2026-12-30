@@ -7,11 +7,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { ROOT } from "./paths.mjs";
 import { buildPrompt, continuePrompt, stageOf } from "./stages.mjs";
-import { buildToolPrompt, toolOf } from "./tools.mjs";
+import { buildToolPrompt, councilFile, toolOf } from "./tools.mjs";
 import {
   getProject, saveProject, setStage, markDownstreamStale, projectDir, stageDir,
   uploadFor, readJSON, writeJSON, isTool, createToolRun, listProjects, listThemes, listOutcomes,
@@ -152,8 +152,8 @@ export function answer(projectId, stage, answers) {
   const onlyApprovals = q.questions.every(
     (qq) => qq.kind === "confirm" && answers[qq.id]?.accept === true && !answers[qq.id]?.value,
   );
-  // learn applies lens changes only after approval, so an approval there still needs a run.
-  const needsRun = isTool(stage) && getProject(projectId).tools[stage]?.tool === "learn";
+  // learn applies lens changes, and nuwa builds the skill, only after approval: an approval there still needs a run.
+  const needsRun = isTool(stage) && ["learn", "nuwa"].includes(getProject(projectId).tools[stage]?.tool);
   if (onlyApprovals && !needsRun) {
     if (getProject(projectId).auto?.on) acceptAsIs(projectId, stage);
     const result = readJSON(join(dir, "result.json"), {});
@@ -274,6 +274,18 @@ function takeDecisions(projectId, taken) {
   for (const t of taken) log(projectId, t.stage, `🤖 おまかせ: ${t.title} → ${t.answer.replace(/\s+/g, " ").slice(0, 120)}`);
 }
 
+/** Before the thesis: other viewpoints on the frame, once per version of it. A failed one never blocks the thesis. */
+function startCouncil(projectId, p) {
+  const hash = hashOf(projectId, "FRAME.md");
+  if (!getSettings().autoCouncil || !hash || p.auto.council === hash) return false;
+  const file = join(projectDir(projectId), "perspectives", councilFile("FRAME.md"));
+  if (existsSync(file) && statSync(file).mtimeMs > statSync(join(projectDir(projectId), "FRAME.md")).mtimeMs) return false; // held by hand
+  setAuto(projectId, { council: hash });
+  startTool(projectId, "perspectives", { target: "FRAME.md" });
+  log(projectId, "thesis", "🤖 おまかせ: 論考の前に視点会議を開始します");
+  return true;
+}
+
 function overBudget(projectId, p) {
   const limit = getSettings().autoBudget;
   if ((p.costTotal || 0) - (p.auto.costStart || 0) < limit) return false;
@@ -318,6 +330,7 @@ function advance(projectId) {
       answer(projectId, stage, d.answers);
       return;
     }
+    if (stage === "thesis" && startCouncil(projectId, p)) return;
     const purpose = stage === "frame" && pickTheme(p.purpose, listThemes(projectId));
     if (purpose) {
       const q = getProject(projectId);
@@ -514,6 +527,10 @@ function finish(projectId, stage) {
     saveProject(p);
     const r = spawnSync("node", ["scripts/sync-skills.mjs"], { cwd: ROOT, encoding: "utf8" });
     log(projectId, stage, r.status === 0 ? `🔗 ${r.stdout.trim()}` : `⚠ sync-skills 失敗: ${r.stderr}`);
+  }
+  if (isTool(stage) && status === "done" && getProject(projectId).tools[stage]?.tool === "nuwa") {
+    const r = spawnSync("node", ["scripts/sync-skills.mjs"], { cwd: ROOT, encoding: "utf8" }); // the new perspective
+    log(projectId, stage, r.status === 0 ? "🔗 新しい視点を登録しました" : `⚠ sync-skills 失敗: ${r.stderr}`);
   }
   setStage(projectId, stage, {
     status,

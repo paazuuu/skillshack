@@ -10,9 +10,9 @@ export const BROWSERS = ["chrome", "chromium", "edge", "brave", "firefox", "viva
 export const WHISPER_MODELS = ["auto", "tiny", "base", "small", "medium", "large-v3"];
 export const MODELS = ["", "haiku", "sonnet", "opus"];
 /** Units that can get their own model: the six stages, the reviewer, learn, and every other tool. */
-export const MODEL_UNITS = ["digest", "lens", "frame", "usage", "thesis", "blueprint", "review", "learn", "tools"];
+export const MODEL_UNITS = ["digest", "lens", "frame", "usage", "thesis", "blueprint", "review", "learn", "perspectives", "nuwa", "tools"];
 /** A balanced preset: strong model where the thinking happens, a cheap one for formatting work. */
-export const MODEL_PRESET = { digest: "sonnet", lens: "opus", frame: "sonnet", usage: "haiku", thesis: "opus", blueprint: "sonnet", review: "opus", learn: "sonnet", tools: "sonnet" };
+export const MODEL_PRESET = { digest: "sonnet", lens: "opus", frame: "sonnet", usage: "haiku", thesis: "opus", blueprint: "sonnet", review: "opus", learn: "sonnet", perspectives: "opus", nuwa: "sonnet", tools: "sonnet" };
 const DEFAULTS = {
   v: 2,
   browser: "", profile: "", whisperModel: "auto", python: "python3",
@@ -23,6 +23,7 @@ const DEFAULTS = {
   sessionMode: "project", // project: continue one Claude session per project / stage: only within a stage's rounds / off
   maxChain: 4,           // start a fresh session after this many stages in one chain
   autoCheck: true,       // おまかせモード has the thesis and blueprint reviewed, and revised when they fail
+  autoCouncil: true,     // おまかせモード asks other thinkers' viewpoints (視点会議) before the thesis
   autoLearn: true,       // after an automatic run, recorded results are checked by themselves
   autoBudget: 10,        // おまかせモード stops once it has spent this much (USD, estimated)
   autoReview: false,     // review THESIS.md / new blueprints automatically when they are done
@@ -55,6 +56,7 @@ export function saveSettings(patch) {
   if (["project", "stage", "off"].includes(patch.sessionMode)) s.sessionMode = patch.sessionMode;
   if (Number.isInteger(patch.maxChain) && patch.maxChain >= 1 && patch.maxChain <= 20) s.maxChain = patch.maxChain;
   if (typeof patch.autoCheck === "boolean") s.autoCheck = patch.autoCheck;
+  if (typeof patch.autoCouncil === "boolean") s.autoCouncil = patch.autoCouncil;
   if (typeof patch.autoLearn === "boolean") s.autoLearn = patch.autoLearn;
   if (Number.isFinite(patch.autoBudget) && patch.autoBudget > 0 && patch.autoBudget <= 1000) s.autoBudget = patch.autoBudget;
   if (typeof patch.autoReview === "boolean") s.autoReview = patch.autoReview;

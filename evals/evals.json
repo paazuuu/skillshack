@@ -36,6 +36,12 @@
       "skill": "lens-forge",
       "prompt": "この動画の考え方をスキルにして（ダイジェストは確定済み）",
       "expected_output": "The lens's questions are detached from the video's subject (usable on another problem), each traces to a viewpoint ID, and the lens has a non-empty 使ってはいけない場面 section."
+    },
+    {
+      "id": 7,
+      "skill": "perspectives",
+      "prompt": "英語の後置修飾を身につけたい案件の FRAME.md を視点会議にかけて",
+      "expected_output": "Picks 1-3 viewpoints for this subject (not a default set), at least one likely to disagree with the lens, or says none fits. Writes in the third person, never as the person; every case or quote exists in the files it read; ends with at most 5 numbered points the thesis must answer, none of which would hold with the person's name removed."
     }
   ]
 }

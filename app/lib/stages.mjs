@@ -123,6 +123,7 @@ ${footer}`;
       return `\`thesis\` スキルを実行する。
 
 入力: \`${dir}/FRAME.md\`、\`${dir}/USAGE.md\`、レンズ ${(p.lenses || []).join(", ")}、\`${dir}/digests/\`
+視点会議: \`${dir}/perspectives/FRAME.md\`（あれば読み、「論考への宿題」P1… に一つずつ答える。取り入れたか退けたかと理由を APPLY.md に書く）
 出力: \`${dir}/APPLY.md\`、\`${dir}/THESIS.md\`、\`${dir}/deliverable/\`
 あわせて「実現可能な用法」から **試すこと** を \`${dir}/trials.json\` に書く（\`thesis\` スキルの「試すこと」の形式）。予定だけを書き、結果は書かない。
 事実が足りず調べられないものは \`text\` 質問で聞く。
