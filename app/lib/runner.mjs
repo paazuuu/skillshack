@@ -655,6 +655,13 @@ function withParts(projectId, t) {
   return parts.length ? { ...t, parts } : t;
 }
 
+/** Why Claude Code gave up, in words the user can act on. It reports this on stdout, not stderr. */
+export function failureReason(ev) {
+  const said = [...(Array.isArray(ev.errors) ? ev.errors : []), typeof ev.result === "string" ? ev.result : ""].map((s) => String(s).trim()).filter(Boolean).join(" / ").slice(0, 400);
+  if (ev.subtype === "error_during_execution" && !said) return "Claude に接続できなかったか、途中で切れました。ネットワークと `claude` のログインを確かめて、再実行してください";
+  return said || ev.subtype || "理由は報告されませんでした";
+}
+
 /** One `claude -p` invocation. Resolves with { sessionId, cost, durationMs, tokens, failed, error }. */
 function runClaude(projectId, stage, prompt, { model, resume } = {}) {
   return new Promise((resolveRun) => {
@@ -693,7 +700,7 @@ function runClaude(projectId, stage, prompt, { model, resume } = {}) {
     child.on("close", (code) => {
       clearTimeout(timer);
       const failed = code !== 0;
-      resolveRun({ ...meta, failed, error: failed ? `claude が終了コード ${code} で終了: ${stderr.trim().slice(-400)}` : null });
+      resolveRun({ ...meta, failed, error: failed ? `claude が終了コード ${code} で終了: ${meta.reason || stderr.trim().slice(-400) || "理由は報告されませんでした（ログを確認）"}` : null });
     });
   });
 }
@@ -726,6 +733,7 @@ function describe(projectId, stage, line, meta) {
     meta.tokens = { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
     const cost = ev.total_cost_usd != null ? ` / $${meta.cost.toFixed(3)}` : "";
     const cache = meta.tokens.cacheRead ? ` / キャッシュ読込 ${Math.round(meta.tokens.cacheRead / 1000)}k` : "";
+    if (ev.is_error || ev.subtype !== "success") meta.reason = failureReason(ev);
     log(projectId, stage, `🏁 ${ev.subtype}${cost} / ${Math.round(meta.durationMs / 1000)}s${cache}`);
   }
 }
