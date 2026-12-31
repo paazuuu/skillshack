@@ -501,6 +501,7 @@ function record(projectId, stage, meta, pl) {
   u.runs = (u.runs || 0) + 1;
   u.model = pl.model || "";
   if (meta.sessionId) u.sessionId = meta.sessionId;
+  if (meta.sessionId && meta.total) p.sessionCosts = { ...p.sessionCosts, [meta.sessionId]: meta.total };
   if (meta.tokens) u.tokens = meta.tokens;
   const tool = isTool(stage) ? toolOf(u.tool) : null;
   if (meta.sessionId && !tool?.fresh) {
@@ -662,6 +663,21 @@ export function failureReason(ev) {
   return said || ev.subtype || "理由は報告されませんでした";
 }
 
+/**
+ * What one run cost. A resumed conversation reports its total since the first run, so what was
+ * already counted is taken off. A total below that can only be a per-run figure.
+ */
+export function runCost(total, counted = 0) {
+  return total >= counted ? total - counted : total;
+}
+
+/** What was already counted for a conversation. Projects from before `sessionCosts` kept the total in `lastCost`. */
+export function countedCost(p, sessionId) {
+  if (!sessionId) return 0;
+  if (p.sessionCosts?.[sessionId] != null) return p.sessionCosts[sessionId];
+  return Math.max(0, ...[...Object.values(p.stages || {}), ...Object.values(p.tools || {})].filter((u) => u?.sessionId === sessionId).map((u) => u.lastCost || 0));
+}
+
 /** One `claude -p` invocation. Resolves with { sessionId, cost, durationMs, tokens, failed, error }. */
 function runClaude(projectId, stage, prompt, { model, resume } = {}) {
   return new Promise((resolveRun) => {
@@ -675,7 +691,7 @@ function runClaude(projectId, stage, prompt, { model, resume } = {}) {
     const slot = running.get(projectId);
     if (slot) slot.child = child;
     child.stdin.end(prompt);
-    const meta = { sessionId: null, cost: 0, durationMs: 0, tokens: null, resumed: !!resume };
+    const meta = { sessionId: null, cost: 0, durationMs: 0, tokens: null, resumed: !!resume, counted: countedCost(getProject(projectId), resume) };
     const timer = setTimeout(() => {
       log(projectId, stage, `⏱ ${CFG.timeoutMin} 分を超えたため中止`);
       child.kill("SIGTERM");
@@ -727,7 +743,8 @@ function describe(projectId, stage, line, meta) {
       }
     }
   } else if (ev.type === "result") {
-    meta.cost = Number(ev.total_cost_usd || 0);
+    meta.total = Number(ev.total_cost_usd || 0);
+    meta.cost = runCost(meta.total, meta.counted);
     meta.durationMs = ev.duration_ms || 0;
     const u = ev.usage || {};
     meta.tokens = { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
