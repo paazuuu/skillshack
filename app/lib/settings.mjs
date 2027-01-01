@@ -27,6 +27,7 @@ const DEFAULTS = {
   autoLearn: true,       // after an automatic run, recorded results are checked by themselves
   autoBudget: 10,        // おまかせモード stops once it has spent this much (USD, estimated)
   autoReview: false,     // review THESIS.md / new blueprints automatically when they are done
+  sandbox: false,        // run Claude in a Docker Sandbox (sbx) instead of directly on this machine
   reuseCache: true,      // reuse transcripts and digests of the same video across projects
 };
 
@@ -60,6 +61,7 @@ export function saveSettings(patch) {
   if (typeof patch.autoLearn === "boolean") s.autoLearn = patch.autoLearn;
   if (Number.isFinite(patch.autoBudget) && patch.autoBudget > 0 && patch.autoBudget <= 1000) s.autoBudget = patch.autoBudget;
   if (typeof patch.autoReview === "boolean") s.autoReview = patch.autoReview;
+  if (typeof patch.sandbox === "boolean") s.sandbox = patch.sandbox;
   if (typeof patch.reuseCache === "boolean") s.reuseCache = patch.reuseCache;
   if (typeof patch.deleteMedia === "boolean") s.deleteMedia = patch.deleteMedia;
   if (typeof patch.obsidianVault === "string") s.obsidianVault = patch.obsidianVault.trim().replace(/[\n\r]/g, "");

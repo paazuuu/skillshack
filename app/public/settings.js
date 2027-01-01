@@ -62,6 +62,14 @@ export async function renderSettings({ view, $, esc, api, toast }) {
         <div class="row"><button class="btn primary">保存</button></div>
       </form>
 
+      <form class="panel stack" id="sandbox">
+        <h2>隔離環境（Docker Sandboxes・任意）</h2>
+        <p class="sub" style="margin:0">Claude を、この PC から切り離した小さな仮想マシンの中で動かします。中から見えるのは案件・スキル・資料のフォルダだけで、ホームフォルダや、Cookie・Notion のトークンがある <code>app/</code> は見えません。動画の取得と文字起こしは、これまでどおりこの PC で行います。</p>
+        <div id="sbxstate" class="meta">確認中…</div>
+        <label class="row"><input type="checkbox" name="sandbox" ${s.sandbox ? "checked" : ""}> Claude を隔離環境で動かす</label>
+        <div class="row"><button class="btn primary">保存</button><button type="button" class="btn" id="sbxcheck">動作を確認（Claude に一言だけ聞きます）</button><span id="sbxres" class="meta"></span></div>
+      </form>
+
       <form class="panel stack" id="obs">
         <h2>Obsidian に書き出す</h2>
         <p class="sub" style="margin:0">案件の成果物（ダイジェスト・論考・設計図・審査・実行記録）とスキル（レンズ）を、Obsidian の Vault にノートとして書き出します。タグとプロパティ（frontmatter）付き、時刻は元動画へのリンクに、索引ノートから辿れます。書き出しは案件の「成果物」画面のボタンから。</p>
@@ -166,6 +174,26 @@ export async function renderSettings({ view, $, esc, api, toast }) {
       reuseCache: cf.reuseCache.checked,
     });
     toast("Claude の設定を保存しました");
+  };
+  const sf = $("#sandbox");
+  api("/api/sandbox").then((b) => {
+    $("#sbxstate").innerHTML = `<ul class="checks">${check(b.version, "sbx")}${check(b.exists && "作成済み", "隔離環境 skillshack")}</ul>
+      <details ${b.version && b.exists ? "" : "open"}><summary>最初に一度だけ行う準備</summary><ol style="padding-left:20px">
+        <li>sbx を入れる: macOS（Apple シリコン、14 以降）は <code>brew trust docker/tap</code> のあと <code>brew install docker/tap/sbx</code>、Windows 11 は <code>winget install -h Docker.sbx</code>（<a href="https://docs.docker.com/sandboxes-cli/install/" target="_blank" rel="noopener">公式の手順</a>）</li>
+        <li>Docker にログインする（無料のアカウントが必要）: <code>${esc(b.setup.login)}</code></li>
+        <li>隔離環境を作る: <code>${esc(b.setup.create)}</code></li>
+        <li>中の Claude にログインする: <code>${esc(b.setup.claude)}</code> で開き、<code>/login</code> を入力</li>
+        <li>下の「動作を確認」が成功したら、チェックを入れて保存</li></ol></details>`;
+  });
+  sf.onsubmit = async (e) => {
+    e.preventDefault();
+    await save({ sandbox: sf.sandbox.checked });
+    toast(sf.sandbox.checked ? "次の実行から、隔離環境で動かします" : "次の実行から、この PC で直接動かします");
+  };
+  $("#sbxcheck").onclick = async () => {
+    $("#sbxres").textContent = "確認中…";
+    const r = await api("/api/sandbox/check", { method: "POST" });
+    $("#sbxres").innerHTML = r.ok ? `<span class="badge done">使えます</span>` : `<span class="badge error">使えません</span> ${esc(r.error)}`;
   };
   const nf = $("#notionform");
   const notionDraw = (n) => {

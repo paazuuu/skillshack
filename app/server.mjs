@@ -1,4 +1,5 @@
 // skillshack UI server. Start with: npm start  (then open http://localhost:4321)
+import { sandboxState, setupCommands, checkSandbox } from "./lib/sandbox.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -107,6 +108,8 @@ const routes = [
   }],
   ["PUT", /^\/api\/settings$/, async (req) => saveSettings(await body(req))],
   ["GET", /^\/api\/env$/, () => checkEnv()],
+  ["GET", /^\/api\/sandbox$/, () => ({ ...sandboxState(), setup: setupCommands() })],
+  ["POST", /^\/api\/sandbox\/check$/, () => checkSandbox()],
   ["POST", /^\/api\/settings\/check-login$/, () => checkLogin()],
   ["GET", /^\/api\/setup$/, () => ({ ...setupState(), ready: setupState().status === "running" ? null : toolsReady() })],
   ["POST", /^\/api\/setup$/, async (req) => startSetup({ whisper: (await body(req)).whisper !== false })],
