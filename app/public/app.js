@@ -968,6 +968,10 @@ async function reload() {
 
 async function refreshEngine() {
   const s = await api("/api/status");
+  // A server from before this check says nothing about it, which means the same.
+  const old = s.outdated !== false;
+  $("#outdated").hidden = !old;
+  if (old) $("#outdated").innerHTML = `<b>アプリが更新されましたが、古いサーバーが動いたままです。</b>ボタンを押しても動かないことがあります。<code>npm start</code> を実行したターミナルで Ctrl+C を押して止め、もう一度 <code>npm start</code> してから、このページを再読み込みしてください。`;
   STAGES = s.stages;
   TOOLS = s.tools;
   $("#engine").innerHTML = `<span class="badge ${s.engine}">${s.engine === "claude" ? "Claude Code" : "デモエンジン"}</span>

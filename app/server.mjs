@@ -1,5 +1,6 @@
 // skillshack UI server. Start with: npm start  (then open http://localhost:4321)
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { ROOT, PUBLIC, LENSES, within } from "./lib/paths.mjs";
@@ -21,6 +22,15 @@ import { toolsReady, getSettings, saveSettings, checkLogin, checkEnv, BROWSERS, 
 
 const PORT = Number(process.env.PORT || 4321);
 const HOST = process.env.HOST || "127.0.0.1";
+
+/** The server's own code. The page is read from disk each time, so after an update it can ask for things an old server lacks. */
+function codeHash() {
+  const h = createHash("sha256");
+  const lib = join(ROOT, "app", "lib");
+  for (const f of [join(ROOT, "app", "server.mjs"), ...readdirSync(lib).filter((n) => n.endsWith(".mjs")).sort().map((n) => join(lib, n))]) h.update(f).update(readFileSync(f));
+  return h.digest("hex");
+}
+const STARTED = codeHash();
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json" };
 const ASSETS = {
@@ -85,7 +95,7 @@ function lensList() {
 }
 
 const routes = [
-  ["GET", /^\/api\/status$/, () => ({ ...status(), stages: STAGES, tools: TOOLS })],
+  ["GET", /^\/api\/status$/, () => ({ ...status(), outdated: codeHash() !== STARTED, stages: STAGES, tools: TOOLS })],
   ["POST", /^\/api\/projects\/([\w-]+)\/tools$/, async (req, [id]) => {
     const b = await body(req);
     return startTool(id, String(b.tool || ""), b.input || {});
@@ -207,6 +217,12 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
     process.exit(0);
   });
 }
+
+server.on("error", (e) => {
+  if (e.code !== "EADDRINUSE") throw e;
+  console.error(`ポート ${PORT} は使用中です。前に起動した skillshack がまだ動いているようです。\nそのターミナルで Ctrl+C を押して止めてから、もう一度 npm start してください。`);
+  process.exit(1);
+});
 
 server.listen(PORT, HOST, () => {
   const r = recover();

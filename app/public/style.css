@@ -212,3 +212,5 @@ details.manual summary { cursor: pointer; color: var(--muted, #666); }
 .autolog li { margin: 4px 0; overflow-wrap: anywhere; }
 .autobar .row, #newp .row { flex-wrap: wrap; }
 .trial { align-items: flex-start; border-top: 1px solid var(--line); padding-top: 12px; }
+
+.outdated { background: var(--warn-soft); color: var(--warn); border-bottom: 1px solid var(--warn); padding: 10px 20px; font-size: 14px; }
