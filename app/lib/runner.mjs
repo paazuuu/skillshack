@@ -18,7 +18,6 @@ import {
 } from "./projects.mjs";
 import { AUTO_BLUEPRINT, CHECKED, MAX_REVISIONS, autoStages, checkStep, decide, pickTheme, shouldLearn } from "./autopilot.mjs";
 import { mockRun } from "./mock.mjs";
-import { spawnClaude, sandboxProblem } from "./sandbox.mjs";
 import { fetchOptions, getSettings, modelFor, toolsReady } from "./settings.mjs";
 import { mediaFor, recoverDownloads, deleteMediaFiles } from "./media.mjs";
 import { videoKey, restore, storeTranscript, storeDigests, chunkTranscript } from "./cache.mjs";
@@ -27,7 +26,7 @@ export const events = new EventEmitter();
 events.setMaxListeners(100);
 
 const CFG = {
-  engine: process.env.SKILLSHACK_ENGINE || (getSettings().sandbox || hasClaude() ? "claude" : "mock"),
+  engine: process.env.SKILLSHACK_ENGINE || (hasClaude() ? "claude" : "mock"),
   maxParallel: Math.max(1, Number(process.env.SKILLSHACK_PARALLEL || 2)),
   timeoutMin: Number(process.env.SKILLSHACK_TIMEOUT_MIN || 30),
   model: process.env.CLAUDE_MODEL || "",
@@ -134,7 +133,7 @@ export function cancel(projectId, stage) {
   const r = running.get(projectId);
   if (r?.stage === stage && r.child) {
     r.cancelled = true;
-    r.child.stop ? r.child.stop() : r.child.kill("SIGTERM");
+    r.child.kill("SIGTERM");
   }
   setStage(projectId, stage, { status: "idle", error: "中止しました" });
   emit(projectId, "project");
@@ -384,7 +383,7 @@ export function recover() {
 
 /** Stop child processes on shutdown; their status stays "running" so recover() picks them up. */
 export function shutdown() {
-  for (const { child } of running.values()) child?.stop ? child.stop() : child?.kill("SIGTERM");
+  for (const r of running.values()) r.child?.kill("SIGTERM");
 }
 
 function pump() {
@@ -688,17 +687,14 @@ function runClaude(projectId, stage, prompt, { model, resume } = {}) {
     if (resume) args.push("--resume", resume);
     if (model) args.push("--model", model);
     args.push("--allowedTools", ...CFG.allowedTools);
-    const { sandbox } = getSettings();
-    if (sandbox) log(projectId, stage, "🔒 隔離環境（Docker Sandboxes）で実行します");
-    const child = spawnClaude(args, { sandbox });
-    child.stdin.on("error", () => {}); // it ended before reading; "close" says why
+    const child = spawn("claude", args, { cwd: ROOT, env: process.env });
     const slot = running.get(projectId);
     if (slot) slot.child = child;
     child.stdin.end(prompt);
     const meta = { sessionId: null, cost: 0, durationMs: 0, tokens: null, resumed: !!resume, counted: countedCost(getProject(projectId), resume) };
     const timer = setTimeout(() => {
       log(projectId, stage, `⏱ ${CFG.timeoutMin} 分を超えたため中止`);
-      child.stop();
+      child.kill("SIGTERM");
     }, CFG.timeoutMin * 60_000);
 
     let buf = "";
@@ -715,12 +711,12 @@ function runClaude(projectId, stage, prompt, { model, resume } = {}) {
     child.stderr.on("data", (c) => (stderr += c));
     child.on("error", (e) => {
       clearTimeout(timer);
-      resolveRun({ ...meta, failed: true, error: (sandbox && sandboxProblem(e.code)) || `claude を起動できません: ${e.message}` });
+      resolveRun({ ...meta, failed: true, error: `claude を起動できません: ${e.message}` });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       const failed = code !== 0;
-      resolveRun({ ...meta, failed, error: failed ? (sandbox && sandboxProblem(code, stderr)) || `claude が終了コード ${code} で終了: ${meta.reason || stderr.trim().slice(-400) || "理由は報告されませんでした（ログを確認）"}` : null });
+      resolveRun({ ...meta, failed, error: failed ? `claude が終了コード ${code} で終了: ${meta.reason || stderr.trim().slice(-400) || "理由は報告されませんでした（ログを確認）"}` : null });
     });
   });
 }
